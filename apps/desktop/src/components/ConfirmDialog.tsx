@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useI18n } from "../i18n";
 
 interface Props {
+  busy?: boolean;
   open: boolean;
   idPrefix?: string;
   title: string;
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export default function ConfirmDialog({
+  busy = false,
   open,
   idPrefix = "confirm",
   title,
@@ -41,6 +43,7 @@ export default function ConfirmDialog({
     cancelRef.current?.focus();
 
     function onKey(e: KeyboardEvent) {
+      if (busy && e.key === "Escape") { e.preventDefault(); return; }
       if (e.key === "Escape") {
         e.preventDefault();
         onCancel();
@@ -67,12 +70,12 @@ export default function ConfirmDialog({
       window.removeEventListener("keydown", onKey);
       previousFocus.current?.focus?.();
     };
-  }, [open, onCancel]);
+  }, [open, onCancel, busy]);
 
   if (!open) return null;
 
   return (
-    <div className="confirm-backdrop" role="presentation" onClick={onCancel}>
+    <div className="confirm-backdrop" role="presentation" onClick={busy ? undefined : onCancel}>
       <div
         ref={dialogRef}
         className="confirm-dialog card"
@@ -90,11 +93,12 @@ export default function ConfirmDialog({
         </p>
         {details?.some(item => item.value) && <dl id={`${idPrefix}-details`} className="confirm-details">{details.filter(item => item.value).map((item, index) => <div key={index}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}
         <div className="button-row confirm-actions">
-          <button ref={cancelRef} type="button" className="secondary" onClick={onCancel}>
+          <button ref={cancelRef} type="button" className="secondary" disabled={busy} onClick={onCancel}>
             {resolvedCancel}
           </button>
           <button
             type="button"
+            disabled={busy}
             className={variant === "danger" ? "danger" : "primary"}
             onClick={onConfirm}
           >

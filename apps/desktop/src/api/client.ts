@@ -592,6 +592,10 @@ export interface SyncPreview {
 }
 
 export const api = {
+  editorDrafts: (signal?: AbortSignal) => request<{ items: Array<{ id: string; saved_at: number }> }>("/personal/drafts", { signal }),
+  editorDraft: (id: string, signal?: AbortSignal) => request<unknown>(`/personal/drafts/${encodeURIComponent(id)}`, { signal }),
+  saveEditorDraft: (id: string, content: unknown) => request<{ saved: boolean }>(`/personal/drafts/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ content }) }),
+  deleteEditorDraft: (id: string) => request<{ discarded: boolean }>(`/personal/drafts/${encodeURIComponent(id)}`, { method: "DELETE" }),
   sharingStatus: () => request<SharingStatus>("/sharing/status"),
   configureSharing: (server: string, admin_token: string) => request<SharingStatus>("/sharing/connection", { method: "PUT", body: JSON.stringify({ server, admin_token, confirm: true }) }),
   previewSharing: (options: SharingOptions) => request<SharingPreview>("/sharing/preview", { method: "POST", body: JSON.stringify({ options }) }),

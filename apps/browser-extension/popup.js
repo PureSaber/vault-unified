@@ -36,9 +36,8 @@ const messages = {
   password: ["密码", "Password"], generate: ["生成密码", "Generate password"],
   show: ["显示密码", "Show password"], hide: ["隐藏密码", "Hide password"],
   fillNew: ["填入注册／新密码字段", "Fill registration / new-password fields"],
-  draftHint: ["关闭此窗口或锁定会清除草稿。网站接受新密码后，再确认更新。", "Closing this window or locking clears the draft. Only confirm an update after the website accepts the password."],
-  review: ["查看保存预览", "Review saving"], reviewHeading: ["保存前核对", "Check before saving"],
-  confirmWorks: ["我已确认此密码可以在该网站使用。", "I've confirmed this password works on this website."],
+  draftHint: ["关闭窗口前请保存账号；注册或改密时也可使用独立窗口。", "Save before closing, or use a separate window for registration and password changes."],
+  review: ["保存账号", "Save account"], reviewHeading: ["保存前核对", "Check before saving"],
   confirmSave: ["确认保存", "Confirm save"], edit: ["返回编辑", "Back to editing"],
   cancel: ["取消", "Cancel"], forget: ["解除配对", "Forget pairing"], update: ["更新", "Update"],
   newAccount: ["新增账号", "New account"], noUser: ["无用户名", "No username"],
@@ -53,14 +52,14 @@ const messages = {
   addressError: ["请使用桌面端显示的本机 http://127.0.0.1 地址。", "Use the local http://127.0.0.1 address shown by Vault Unified"],
   pageChanged: ["页面已改变，请重新打开扩展后操作。", "The page changed. Reopen the extension before continuing."],
   filled: ["已填入登录表单。", "Filled the visible login form."],
-  newFilled: ["已填入新密码字段。请完成网站操作后确认保存。", "Filled new-password fields. Complete the website action before confirming a save."],
+  newFilled: ["已填入新密码字段。请保存账号并完成网站操作。", "Filled new-password fields. Save the account and complete the website action."],
   ambiguous: ["存在多个密码字段或登录表单，请手动填写账号信息。", "Multiple password fields or login forms were found. Nothing was filled."],
   newFlow: ["这是注册或改密页面。请在保存账号中填写新密码。", "This looks like a password creation or change form. Nothing was filled."],
   iframe: ["暂不支持内嵌框架中的表单，可手动添加账号。", "The login form may be inside an iframe, which this version does not fill."],
   shadow: ["暂不支持此页面的嵌套表单，可手动添加账号。", "The login form may use Shadow DOM, which this version does not fill."],
   empty: ["没有可用的密码，请先填写。", "The selected entry has no password to fill."],
   noField: ["未找到可用的密码字段，可手动添加账号。", "No supported visible password field was found. Nothing was filled."],
-  captured: ["已读取页面内容，请核对账号并确认密码可用。", "Read the page. Check the account and confirm the password works."],
+  captured: ["已读取页面内容，请核对并保存账号。", "Read the page. Check and save the account."],
   generated: ["新密码已生成，尚未保存。", "Password generated; not saved yet."],
   generatedRecoverable: ["新密码已加入桌面生成历史；确认保存后才会更新账号。", "Password kept in desktop generation history; confirm Save to update the account."],
   saved: ["账号已保存到本地保险库。", "Account saved to the local vault."],
@@ -68,9 +67,8 @@ const messages = {
   cancelled: ["已取消，保险库未改动。", "Cancelled. The vault was not changed."],
   forgotten: ["已解除此浏览器的配对。", "Pairing removed from this browser."],
   forgetFailed: ["无法在桌面端撤销连接，请保持锁定并在「连接」中取消配对后重试。", "Could not revoke the connection. Keep the vault locked and cancel pairing in desktop Connections before retrying."],
-  confirmRequired: ["请先确认网站已接受此密码，再保存。", "Confirm that the website accepts this password before saving."],
   retained: ["原密码会保留在历史记录中，其他账号字段保持不变。", "The previous password stays in history. Other account fields are preserved."],
-  created: ["将新增一个本地账号，不会自动写入外部服务。", "Creates a local account without writing to an external service."],
+  created: ["将新增一个账号。", "Creates an account."],
   changed: ["账号或保险库已改变，请重新查看保存预览。", "The account or vault changed. Review saving again."],
   duplicate: ["同名用户名已存在，请在「保存到」中选择已有账号进行更新。", "This username already exists. Select the existing account to update."],
   unchanged: ["此账号已保存相同信息，无需再次更新。", "This account already has these details."],
@@ -473,16 +471,15 @@ el("save-form").addEventListener("submit", (event) => {
     const result = await request("/save/preview", { body: JSON.stringify(body) });
     preview = result;
     reviewedDraft = body;
+    if (result.action === "create") { await saveReviewed(); return; }
     renderPreview();
     el("draft-fields").hidden = true;
     el("save-preview").hidden = false;
-    el("confirmed").checked = false;
-    requestAnimationFrame(() => { if (!el("save-preview").hidden) el("confirmed").focus(); });
+    requestAnimationFrame(() => { if (!el("save-preview").hidden) el("confirm-save").focus(); });
     setStatus("reviewHeading");
   });
 });
-el("confirm-save").addEventListener("click", () => void action(async () => {
-  if (!el("confirmed").checked) { setStatus("confirmRequired", true); return; }
+async function saveReviewed() {
   await samePage();
   try {
     await request("/save/apply", { body: JSON.stringify({ ...reviewedDraft,
@@ -498,7 +495,8 @@ el("confirm-save").addEventListener("click", () => void action(async () => {
   }
   clearDraft();
   await showMatches("saved");
-}));
+}
+el("confirm-save").addEventListener("click", () => void action(saveReviewed));
 el("edit-draft").addEventListener("click", () => void action(async () => {
   await cancelPreview();
   el("save-preview").hidden = true;

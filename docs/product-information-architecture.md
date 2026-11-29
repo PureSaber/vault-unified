@@ -79,3 +79,9 @@ Renderer journeys verify that these routes and disclosures work with generated d
 ## UI refresh verification
 
 See [UI/UX refresh plan and evidence](uiux-refresh-plan.md) for the generated-data checks and screenshots. Existing data format, authentication, preview binding and save transactions remain unchanged. Theme and language preferences are the only new or adjusted persistent presentation state.
+
+## Editing recovery
+
+The personal editor checkpoints incomplete edits inside encrypted vault metadata. After unlocking, Resume editing restores fields and pending attachments; saving still checks the original account version. Normal manual lock and exit first save the latest checkpoint; a failed save keeps the edit open for retry. Idle and system locking clear the workspace immediately and retain the last successful checkpoint. Save consumes its draft in the same encrypted transaction. Explicit discard removes its checkpoint. Drafts are excluded from computer synchronization, account lists, and plaintext account exports. Encrypted backups include them. No plaintext draft or session credential is written to browser storage.
+
+Browser account creation uses one explicit Save action with an internal state-bound preview. Existing-account updates show the target and retained-history summary before confirmation; neither path asks users to certify website acceptance. Imports show their counts and duplicate choices before one explicit Import action.

@@ -63,16 +63,15 @@ export async function installedBrowsers({ root, data, desktop, api, runtime, mas
         const generated = await popup.locator('#save-password').inputValue();
         async function confirmReviewedSave(expectedPassword, entryId = null) {
           const reviewed = popup.waitForResponse(response => response.url().endsWith('/browser/save/preview') && response.request().method() === 'POST');
-          await popup.getByRole('button', { name: 'Review saving', exact: true }).click();
+          const applied = popup.waitForResponse(response => response.url().endsWith('/browser/save/apply') && response.request().method() === 'POST');
+          await popup.getByRole('button', { name: 'Save account', exact: true }).click();
           const response = await reviewed;
           assert(response.ok(), 'Installed browser save preview failed');
           const request = response.request().postDataJSON();
           assert(request.title === savedTitle && request.username === savedUsername && request.password === expectedPassword && request.entry_id === entryId, 'Browser draft differs from the entered account before confirmation');
           const preview = await response.json();
           assert(preview.title === savedTitle && preview.username === savedUsername && preview.action === (entryId ? 'update' : 'create'), 'Browser preview differs from the entered account');
-          await popup.getByLabel("I've confirmed this password works on this website.").check();
-          const applied = popup.waitForResponse(response => response.url().endsWith('/browser/save/apply') && response.request().method() === 'POST');
-          await popup.getByRole('button', { name: 'Confirm save', exact: true }).click();
+          if (entryId) await popup.getByRole('button', { name: 'Confirm save', exact: true }).click();
           const result = await applied;
           assert(result.ok(), 'Installed browser save commit failed');
           const receipt = await result.json();

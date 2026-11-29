@@ -1,0 +1,16 @@
+{
+  "manualLockLatest": true,
+  "idleLockRecovery": true,
+  "nativeCloseLatest": true,
+  "processRestartRecovery": true,
+  "attachmentsRecovered": true,
+  "explicitDiscard": true,
+  "chromeAndEdgeImportUndo": true,
+  "systemLockPreemptedPendingExit": true,
+  "lateAcknowledgementIgnored": true,
+  "savedAccountUnchanged": true,
+  "plaintextStorageAbsent": true,
+  "installedBundle": true,
+  "desktopSha256": "5d0fc3563d1dac7af4743e756222a83c10587df273f5a32b5f31530f7750b6bd",
+  "sidecarSha256": "be8732b88d1c89171be6dd50fe8d27af0f2f3c4a9f010afdeaf48026309ed12b"
+}

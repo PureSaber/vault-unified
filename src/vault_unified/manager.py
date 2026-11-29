@@ -1210,6 +1210,7 @@ class UnifiedVault:
                 candidate,
                 create=create,
                 expected_updated_at=expected_updated_at,
+                completed_draft_id=transaction_id,
             )
             self._entry_transactions[transaction_id] = (
                 committed.id,

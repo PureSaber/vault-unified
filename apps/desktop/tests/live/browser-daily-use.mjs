@@ -75,15 +75,13 @@ try {
   await popup.locator('#pairing-code').fill(pairing.pairing_code);
   await popup.locator('#pair-form button').click();
   await popup.locator('#accounts').waitFor();
-  step = 'capture and confirmed save';
+  step = 'capture and one-action save';
   await website.locator('#user').fill('generated-user');
   await website.locator('#password').fill(firstPassword);
   await popup.locator('#capture').click();
   await popup.locator('#save-form').waitFor();
   assert(await popup.locator('#save-password').inputValue() === firstPassword, 'Page capture failed');
   await popup.locator('#review').click();
-  await popup.locator('#confirmed').check();
-  await popup.locator('#confirm-save').click();
   await popup.locator('#accounts').waitFor();
   const entries = await api('/entries', null, 'GET');
   assert(entries.length === 1, 'Expected one saved account');
@@ -108,7 +106,6 @@ try {
   await website.waitForURL(siteUrl + '/changed');
   assert(await popup.locator('#save-password').inputValue() === changedPassword, 'Standalone draft lost after visiting website');
   await popup.locator('#review').click();
-  await popup.locator('#confirmed').check();
   await popup.locator('#confirm-save').click();
   await popup.locator('#accounts').waitFor();
   const updated = await api(`/entries/${entries[0].id}?reveal=true`, null, 'GET');

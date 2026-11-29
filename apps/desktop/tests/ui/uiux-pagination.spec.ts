@@ -30,8 +30,7 @@ test("import pagination retains choices across pages without writing before conf
     await page.getByRole("button", { name: "Previous page", exact: true }).click();
     await expect(page.getByLabel("Import Generated paged 1", { exact: true })).not.toBeChecked();
     await sidecar.drain(); expect(await digest() === before).toBe(true);
-    await page.getByLabel("I reviewed additions, duplicates, and skip reasons").check();
-    await page.getByRole("button", { name: "Confirm import", exact: true }).click();
+    await page.getByRole("button", { name: /^Import \d+, update \d+$/, exact: true }).click();
     await expect(page.getByText("99 added, 0 updated, 2 skipped.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await expect(page.locator(".entry-row")).toHaveCount(99);

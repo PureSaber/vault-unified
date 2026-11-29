@@ -16,7 +16,9 @@ import { ToastProvider } from "./components/Toast";
 import SkipLink from "./components/SkipLink";
 import Unlock, { lockApp } from "./pages/Unlock";
 import VaultList from "./pages/VaultList";
-import EntryForm from "./pages/EntryForm";
+import EntryForm, { type RecoveredEdit } from "./pages/EntryForm";
+import EditorDraftRecovery from "./components/EditorDraftRecovery";
+import { type DraftActions } from "./components/useEncryptedDraft";
 import Settings from "./pages/Settings";
 import ConflictModal from "./pages/ConflictModal";
 import Connections from "./pages/Connections";
@@ -54,6 +56,12 @@ function AppShell() {
   const lockInFlight = useRef(false);
   const [page, setPage] = useState<Page>("passwords");
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
+  const [recovery, setRecovery] = useState<RecoveredEdit | null>(null);
+  const draftActions = useRef<DraftActions | null>(null);
+  const [departureSaving, setDepartureSaving] = useState(false);
+  const departureInFlight = useRef(false);
+  const workspaceEpoch = useRef(0);
+  const registerDraftActions = useCallback((actions: DraftActions | null) => { draftActions.current = actions; }, []);
   const [securityTask, setSecurityTask] = useState("overview");
   const [shareEntryId, setShareEntryId] = useState("");
   const [conflictCount, setConflictCount] = useState(0);
@@ -62,6 +70,8 @@ function AppShell() {
   const [editorDirty, setEditorDirty] = useState(false);
   const [editorSaving, setEditorSaving] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const discardInFlight = useRef(false);
   const [idleCountdown, setIdleCountdown] = useState<number | null>(null);
   const [quickSearch, setQuickSearch] = useState(false);
   const [passkeyPending, setPasskeyPending] = useState(false);
@@ -82,10 +92,14 @@ function AppShell() {
   localeRef.current = locale;
 
   const clearWorkspace = useCallback(() => {
+    ++workspaceEpoch.current;
+    departureInFlight.current = false;
+    setDepartureSaving(false);
     cancelHello();
     if (isTauri()) void api.cancelAutoType().catch(() => {});
     setUnlocked(false);
     setEditEntry(null);
+    setRecovery(null);
     setPage("passwords");
     setSecurityTask("overview");
     setEditorDirty(false);
@@ -340,7 +354,7 @@ function AppShell() {
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.key.toLowerCase() === "k" && !event.altKey && !event.metaKey && unlocked) {
+      if (event.ctrlKey && event.key.toLowerCase() === "k" && !event.altKey && !event.metaKey && unlocked && !departureInFlight.current) {
         event.preventDefault();
         if (!pendingAction) setQuickSearch(value => !value);
       }
@@ -355,7 +369,7 @@ function AppShell() {
 
   function requestNavigation(target: Page, force = false, entry?: Entry) {
     if (!force && target === page && ["security", "sharing", "settings", "connections"].includes(target)) return;
-    if (editorSaving && !force) {
+    if ((editorSaving || departureInFlight.current) && !force) {
       showToast(locale === "zh" ? "正在保存，请等待完成" : "Save in progress; please wait", "info");
       return;
     }
@@ -364,17 +378,37 @@ function AppShell() {
       return;
     }
     setEditorDirty(false);
+    setRecovery(null);
     setEditEntry(entry || null);
     setPage(target);
     if (target === "conflicts" || target === "connections") void refreshConflicts();
   }
 
+  async function preserveDraftAndLeave(kind: "lock" | "close") {
+    if (departureInFlight.current) return;
+    departureInFlight.current = true;
+    setDepartureSaving(true);
+    const epoch = workspaceEpoch.current;
+    try {
+      await draftActions.current?.flush();
+      if (epoch !== workspaceEpoch.current || !hasToken()) return;
+      if (kind === "lock") await performLock();
+      else await exitDesktop();
+    } catch {
+      if (epoch !== workspaceEpoch.current || !hasToken()) return;
+      draftActions.current?.resume();
+      showToast(locale === "zh" ? "未能保存草稿或完成操作，编辑仍保留在当前窗口。请重试。" : "Could not save the draft or complete the action. Your edit is still open. Try again.", "error");
+    } finally { if (epoch === workspaceEpoch.current) { departureInFlight.current = false; setDepartureSaving(false); } }
+  }
+
   function handleLock() {
     setQuickSearch(false);
+    if (departureInFlight.current) return;
     if (editorSaving) {
       showToast(locale === "zh" ? "正在保存，请等待完成" : "Save in progress; please wait", "info");
       return;
     }
+    if (page === "editor" && draftActions.current) { void preserveDraftAndLeave("lock"); return; }
     if (editorDirty) {
       setPendingAction({ kind: "lock" });
       return;
@@ -384,13 +418,15 @@ function AppShell() {
 
   function requestExit() {
     setQuickSearch(false);
+    if (departureInFlight.current) return;
     if (editorSaving) { showToast(locale === "zh" ? "正在保存，请等待完成后再退出" : "Save in progress; wait before quitting", "info"); return; }
+    if (page === "editor" && draftActions.current) { void preserveDraftAndLeave("close"); return; }
     if (editorDirty) { setPendingAction({ kind: "close" }); return; }
     void exitDesktop().catch(() => showToast(locale === "zh" ? "退出失败，请重试" : "Could not quit. Try again.", "error"));
   }
 
   nativeHandlers.current = {
-    search: () => { if (!unlocked) pendingQuickSearch.current = true; else if (!pendingAction && !connectPending) setQuickSearch(true); },
+    search: () => { if (!unlocked) pendingQuickSearch.current = true; else if (!pendingAction && !connectPending && !departureInFlight.current) setQuickSearch(true); },
     lock: handleLock,
     exit: requestExit,
   };
@@ -411,11 +447,22 @@ function AppShell() {
   }
 
   async function confirmDiscard() {
+    if (discardInFlight.current) return;
+    discardInFlight.current = true; setDiscarding(true);
     const action = pendingAction;
+    try { await draftActions.current?.discard(); }
+    catch {
+      showToast(locale === "zh" ? "草稿未能丢弃，已保留。" : "The draft could not be discarded and was retained.", "error");
+      if (action?.kind === "lock") void performLock();
+      return;
+    }
+    finally { discardInFlight.current = false; setDiscarding(false); }
+    if (!hasToken()) return;
     if (action?.kind === "close") {
       try {
         await exitDesktop();
       } catch {
+        draftActions.current?.resume();
         showToast(
           locale === "zh" ? "客户端未能关闭，草稿仍保留在当前窗口中" : "The app could not close; the draft remains in this window",
           "error",
@@ -423,6 +470,7 @@ function AppShell() {
       }
       return;
     }
+    setRecovery(null);
     setPendingAction(null);
     setEditorDirty(false);
     setEditEntry(null);
@@ -466,6 +514,7 @@ function AppShell() {
           {navItems.map(({ id, label }) => (
             <button
               key={id}
+              disabled={departureSaving}
               type="button"
               className={activePage === id ? "active" : ""}
               onClick={() => { setShareEntryId(""); requestNavigation(id); }}
@@ -474,13 +523,14 @@ function AppShell() {
               <Icon name={id} /><span>{label}</span>
             </button>
           ))}
-          <button type="button" onClick={() => setQuickSearch(true)} title="Ctrl+K"><Icon name="search" /><span>{locale === "zh" ? "快捷搜索" : "Quick search"}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+          <button type="button" disabled={departureSaving} onClick={() => setQuickSearch(true)} title="Ctrl+K"><Icon name="search" /><span>{locale === "zh" ? "快捷搜索" : "Quick search"}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
           <button type="button" className="nav-lock" onClick={handleLock}>
             <Icon name="lock" /><span>{t("nav.lockNow")}</span>
           </button>
         </nav>
       </header>
-      <main className={`main ${["passwords", "details", "editor"].includes(page) ? "main-passwords" : ""}`} id="main-content">
+      <main aria-busy={departureSaving} className={`main ${["passwords", "details", "editor"].includes(page) ? "main-passwords" : ""}`} id="main-content">
+        {departureSaving && <p role="status">{locale === "zh" ? "正在加密保存草稿…" : "Saving encrypted draft…"}</p>}
         {["passwords", "details", "editor"].includes(page) && (
           <>
             {conflictCount > 0 && (
@@ -491,6 +541,11 @@ function AppShell() {
                 </button>
               </div>
             )}
+            {page !== "editor" && !editorDirty && <EditorDraftRecovery onResume={(id, value) => {
+              const content = value as Omit<RecoveredEdit, "id">;
+              if (!hasToken()) return;
+              setRecovery({ ...content, id }); setEditEntry(content.entry); setPage("editor");
+            }} />}
             {backupSummary && !backupHealth(backupSummary).hasBackup && (
               <div className="context-notice context-notice-warning" role="status">
                 <span>{backupHealth(backupSummary).configured
@@ -513,7 +568,7 @@ function AppShell() {
                 />
               </section>
               <section className="detail-pane">
-                {page === "editor" ? <EntryForm entry={editEntry} onDirtyChange={setEditorDirty} onSavingChange={setEditorSaving} onDone={finishEditor} />
+                {page === "editor" ? <EntryForm key={recovery?.id || editEntry?.id || "new"} entry={editEntry} recovery={recovery} suspending={departureSaving} onDraftActions={registerDraftActions} onDirtyChange={setEditorDirty} onSavingChange={setEditorSaving} onDone={finishEditor} />
                   : editEntry ? <ItemDetail key={editEntry.id} entry={editEntry} onEdit={entry => openEntry(entry, "editor")} onBack={() => requestNavigation("passwords")}
                     onShare={entry => { setShareEntryId(entry.id); requestNavigation("sharing"); }} />
                   : <div className="detail-empty"><span className="detail-empty-icon"><Icon name="vault" size={36} /></span><h2>{locale === "zh" ? "你的账号，井然有序" : "Your accounts, in one place"}</h2><p>{locale === "zh" ? "选择一个账号，查看详情并复制所需内容。" : "Select an account to view its details and copy what you need."}</p><span className="field-hint">{locale === "zh" ? "使用 Ctrl+K 快速查找" : "Use Ctrl+K to find an account quickly"}</span></div>}
@@ -559,13 +614,14 @@ function AppShell() {
       {idleCountdown !== null && editorDirty && (
         <div className="idle-lock-warning" role="alert" aria-live="assertive">
           {locale === "zh"
-            ? `为保护未保存的密码草稿，应用将在 ${idleCountdown} 秒后锁定并清除草稿。继续操作可重置计时。`
-            : `To protect this unsaved password draft, the app will lock and clear it in ${idleCountdown} seconds. Continue working to reset the timer.`}
+            ? `应用将在 ${idleCountdown} 秒后锁定。继续操作可重置计时。`
+            : `Locking in ${idleCountdown} seconds. Continue working to reset the timer.`}
         </div>
       )}
       <ConfirmDialog
         open={pendingAction !== null}
         idPrefix="unsaved-draft-confirm"
+        busy={discarding}
         title={pendingAction?.kind === "close"
           ? (locale === "zh" ? "放弃更改并关闭？" : "Discard changes and close?")
           : (locale === "zh" ? "放弃未保存的更改？" : "Discard unsaved changes?")}

@@ -63,6 +63,7 @@ for (const locale of ["en", "zh"] as const) test(`quick search copies with the k
 test("native event handoff queues search until unlock and guards explicit exit", async ({ page }) => {
   const sidecar = new MockAuthenticatedSidecar();
   await sidecar.install(page);
+  await page.route("**/personal/format", route => route.fulfill({ json: { version: 3, current_version: 3 } }));
   await page.addInitScript(() => {
     localStorage.setItem("vault_locale", "en");
     const callbacks = new Map<number, (value: unknown) => void>();
@@ -110,13 +111,13 @@ test("native event handoff queues search until unlock and guards explicit exit",
   await emit("desktop-hidden");
   await expect(title).toHaveValue("Generated retained draft");
   await emit("desktop-exit-requested");
-  await page.getByRole("button", { name: "Keep editing", exact: true }).click();
-  await expect(title).toHaveValue("Generated retained draft");
-  expect(await page.evaluate(() => (window as unknown as { nativeHarness: { exits: number } }).nativeHarness.exits)).toBe(0);
-  await emit("desktop-exit-requested");
-  await page.getByRole("button", { name: "Discard and close", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { nativeHarness: { exits: number } }).nativeHarness.exits)).toBe(1);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(sidecar.writes).toEqual({ create: 0, update: 0, delete: 0 });
+  await page.reload();
+  await page.getByLabel("Master password", { exact: true }).fill(testData.masterPassword);
+  await page.getByRole("button", { name: "Unlock", exact: true }).click();
+  await page.getByRole("button", { name: "Add password", exact: true }).click();
   await title.fill("Generated system-lock draft");
   await emit("desktop-system-locked");
   await expect(page.getByLabel("Master password", { exact: true })).toBeVisible();
