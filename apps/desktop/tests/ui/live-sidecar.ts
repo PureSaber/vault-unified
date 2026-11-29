@@ -114,7 +114,7 @@ export async function startGeneratedSidecar(page: Page, options: { oldPayload?: 
         env: {
           ...process.env, PYTHONPATH: join(root, "src"), PYTHONUNBUFFERED: "1",
           VAULT_API_BOOTSTRAP_SECRET: testData.bootstrapSecret, VAULT_API_PORT: "0",
-          VAULT_API_HOST: "127.0.0.1", VAULT_DATA_DIR: directory,
+          VAULT_API_HOST: "127.0.0.1", VAULT_DATA_DIR: directory, VAULT_BROWSER_DISCOVERY_DIR: join(directory, "bridge"),
           VAULT_FILE: join(directory, "generated.vault"), VAULT_CONFIG_DIR: join(directory, "config"),
         },
       });

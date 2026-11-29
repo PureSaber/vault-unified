@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+from types import SimpleNamespace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -55,10 +56,10 @@ class GeneratedBitwarden(FakeBitwarden):
         return copy.deepcopy(list(self.entries.values()))
 
 adapter = GeneratedBitwarden()
-original = registry.get_adapter
+unconfigured = {source: SimpleNamespace(source=source, name=source.value, cli_name="", is_configured=lambda: False, is_available=lambda: False, status_message=lambda: "Generated connection not configured") for source in Source if source not in (Source.LOCAL, Source.BITWARDEN)}
 
 def get_adapter(source):
-    return adapter if source == Source.BITWARDEN else original(source)
+    return adapter if source == Source.BITWARDEN else unconfigured[source]
 
 registry.get_adapter = get_adapter
 manager.get_adapter = get_adapter
