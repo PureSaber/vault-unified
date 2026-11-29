@@ -23,9 +23,8 @@ permissions:
 jobs:
   installed-personal-edition:
     # Draft release assets are visible only to callers with repository push access.
-    # Keep PR checks read-only; exact-release dispatch needs draft visibility.
     permissions:
-      contents: ${{ inputs.release_tag != '' && 'write' || 'read' }}
+      contents: write
     runs-on: windows-2022
     timeout-minutes: 50
     env:
