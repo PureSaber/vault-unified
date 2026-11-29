@@ -405,6 +405,8 @@ if ($SkipInstallerLifecycle) {
     $nsisApp = Wait-ForVaultExecutable
     node $journey $nsisApp.FullName $nsisData reopen $Version initial
     if ($LASTEXITCODE -ne 0) { throw "NSIS upgrade lost data or failed installed checks" }
+    node apps/desktop/tests/live/draft-departure.mjs $nsisApp.FullName --production-installed
+    if ($LASTEXITCODE -ne 0) { throw "Installed encrypted draft/import acceptance failed" }
     $repair = Start-Process -WindowStyle Hidden -FilePath $nsis.FullName -ArgumentList "/S" -PassThru -Wait
     if ($repair.ExitCode -ne 0) { throw "NSIS retry failed" }
     node $journey $nsisApp.FullName $nsisData reopen $Version restart
@@ -477,6 +479,7 @@ $manifest = [ordered]@{
     validation = [ordered]@{
         source_checks = "See exact-head CI; not rerun by this installer validator"
         packaged_sidecar_generated_data_smoke = "passed"
+        installed_encrypted_editor_draft_recovery_and_browser_import = $nsisLifecycleStatus
         backup_cleanup_preview_confirmed = "passed"
         nsis_install_launch_uninstall = $nsisLifecycleStatus
         msi_install_launch_uninstall = $msiLifecycleStatus

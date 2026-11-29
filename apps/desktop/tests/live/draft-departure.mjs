@@ -15,16 +15,18 @@ await mkdir(output, { recursive: true });
 await mkdir(join(directory, 'config'));
 await writeFile(join(directory, 'config/desktop-preferences.json'), JSON.stringify({ close_to_tray: false, shortcut: '', locale: 'en', check_updates: false }));
 const installed = process.argv[2];
+const production = process.argv[3] === '--production-installed';
+if (production && !installed) throw new Error('Production acceptance requires an installed EXE');
 const executable = installed ? resolve(installed) : join(directory, 'vault-pr121-acceptance.exe');
-if (installed) {
+if (installed && !(production && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP)) {
   const installDirectory = dirname(executable);
   if (dirname(installDirectory) !== resolve(tmpdir()) || !basename(installDirectory).startsWith('vault-pr121-generated-install-')) throw new Error('Installed acceptance requires an isolated generated installation');
-} else {
+} else if (!installed) {
   await copyFile(join(root, 'apps/desktop/src-tauri/target/debug/vault-unified-desktop.exe'), executable);
   await copyFile(join(root, 'apps/desktop/src-tauri/binaries/vault-api-sidecar.exe'), join(directory, 'vault-api-sidecar.exe'));
 }
 const helper = join(directory, 'native-window.ps1');
-await writeFile(helper, (await readFile(join(root, 'apps/desktop/tests/live/native-window.ps1'), 'utf8')).replaceAll('"Vault Unified generated test"', '"Vault Unified PR121 acceptance"'));
+await writeFile(helper, (await readFile(join(root, 'apps/desktop/tests/live/native-window.ps1'), 'utf8')).replaceAll('"Vault Unified generated test"', production ? '"Vault Unified"' : '"Vault Unified PR121 acceptance"'));
 const master = randomBytes(32).toString('hex'), password = randomBytes(24).toString('hex');
 const markers = new Set([master, password]);
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -49,7 +51,7 @@ async function start() {
   page = browser.contexts()[0].pages()[0]; page.setDefaultTimeout(20000);
   await page.waitForFunction(() => Boolean(window.__TAURI_INTERNALS__));
   await page.clock.install();
-  assert(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|identifier')) === 'com.puresaber.vault-unified.generated-test', 'Acceptance build has the wrong application identifier');
+  assert(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|identifier')) === (production ? 'com.puresaber.vault-unified' : 'com.puresaber.vault-unified.generated-test'), 'Acceptance build has the wrong application identifier');
   await page.evaluate(() => { localStorage.setItem('vault_locale', 'en'); localStorage.setItem('vault_hello_prompt', 'off'); });
   await page.reload();
   await page.getByLabel('Master password', { exact: true }).waitFor();
