@@ -177,9 +177,14 @@ try {
   assert(exitDraftIndex >= 0, 'Restart must retain the exact native-exit checkpoint');
   const recoveryButtons = page.getByRole('region', { name: 'Unfinished edits' }).getByRole('button', { name: 'Resume editing' });
   await wait(async () => await recoveryButtons.count() === retainedDrafts.length);
+  const recoveredExit = page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith(`/personal/drafts/${exitDraftId}`));
   await recoveryButtons.nth(exitDraftIndex).click();
-  assert(await page.getByLabel('Website or app name', { exact: true }).inputValue() === 'Generated unsaved native draft', 'Native exit must preserve the encrypted draft');
-  assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated latest native exit note', 'Native exit must flush the latest fields');
+  const recoveredResponse = await recoveredExit;
+  assert(recoveredResponse.ok(), 'The exact native-exit checkpoint must be readable');
+  const recoveredContent = await recoveredResponse.json();
+  assert(recoveredContent.draft.title === 'Generated unsaved native draft' && recoveredContent.draft.notes === 'Generated latest native exit note', 'The encrypted exit checkpoint must retain the exact latest fields');
+  await wait(async () => await page.getByLabel('Website or app name', { exact: true }).inputValue() === 'Generated unsaved native draft');
+  await wait(async () => await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated latest native exit note');
   native('close'); await wait(() => child.exitCode !== null); browser = undefined;
   console.log(JSON.stringify({ nativeQuickSearch: true, globalShortcutFromAnotherWindow: true, closeToTray: true, singleInstance: true, dirtyExit: true, encryptedDraftExitRecovery: true, lockedRestart: true, preferencesPersisted: true, qrImageUnderNativeCsp: true, shortcutToggle: true, sidecarShutdown: true, nativeSessionNotifications: true, nativeSuspendNotifications: true, pendingDraftClearedOnSystemLock: true, resumeStayedLocked: true, passkeyApprovalWindow: true }));
 } catch (error) {
