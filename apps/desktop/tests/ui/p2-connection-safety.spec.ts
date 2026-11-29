@@ -57,13 +57,13 @@ test("connection saves freeze source switches, inputs and advanced prefs", async
   await start(page); await setupService(page);
   const save = await gate(page, "/integrations/bitwarden");
   try {
-    await button(page, "Save configuration").click(); await save.ready;
+    await button(page, "Configure and review changes").click(); await save.ready;
     await expect(page.getByLabel("Server address", { exact: true })).toBeDisabled();
     await expect(page.getByRole("region", { name: "Optional password services", exact: true }).locator(".connection-card").first().getByRole("button")).toBeDisabled();
     await button(page, "Settings").click();
     await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   } finally { save.release(); }
-  await expect(button(page, "Save configuration")).toBeEnabled();
+  await expect(button(page, "Configure and review changes")).toBeEnabled();
   await button(page, "Connection advanced settings").last().click();
   const advanced = page.getByRole("region", { name: "Connection advanced settings" });
   await advanced.getByLabel("Sync in the background after saving a password").check();
@@ -82,8 +82,8 @@ test("connection configuration and computer setup drafts aggregate navigation an
   await page.getByLabel("Access token", { exact: false }).fill("generated-token-draft");
   await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Bitwarden", exact: true }) }).getByRole("button").click();
   await expect(page.getByLabel("Server address", { exact: true })).toHaveValue("https://generated.example.invalid");
-  await button(page, "Save configuration").click();
-  await expect(button(page, "Save configuration")).toBeEnabled();
+  await button(page, "Configure and review changes").click();
+  await expect(button(page, "Configure and review changes")).toBeEnabled();
   await guarded(page, "Passwords");
   await button(page, "Set up computer sync").click();
   await page.getByLabel("This computer's name", { exact: true }).fill("Generated draft device");
@@ -180,7 +180,7 @@ test("delayed connection success after automatic lock cannot publish a stale toa
   await start(page); await setupService(page);
   const save = await gate(page, "/integrations/bitwarden", { source: "bitwarden", label: "Bitwarden", configured: true, cli_installed: true, fields: [{ key: "server_url", secret: false, value: "https://generated.example.invalid" }] });
   try {
-    await button(page, "Save configuration").click(); await save.ready;
+    await button(page, "Configure and review changes").click(); await save.ready;
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("vault-personal-settings-changed", { detail: { lock_after_seconds: 1 } })));
     await expect(page.getByLabel("Master password", { exact: true })).toBeVisible();
     const observer = await page.evaluateHandle(() => {

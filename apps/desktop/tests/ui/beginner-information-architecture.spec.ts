@@ -79,13 +79,11 @@ test("keeps the beginner path compact and progressively reveals connection detai
   await expect(page.getByLabel("Access token", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Database file", { exact: true })).toHaveCount(0);
   await page.getByLabel("Server address", { exact: true }).fill("https://generated.example.invalid");
-  await page.getByRole("button", { name: "Save configuration", exact: true }).click();
-  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await page.getByRole("button", { name: "Configure and review changes", exact: true }).click();
   const connectionWizard = page.locator(".connection-wizard");
   await expect(connectionWizard.getByText("Connection test passed", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Preview first import", exact: true }).click();
-  await expect(page.getByText("Read-only preview", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Confirm and enable connection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Read-only preview", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Enable without importing", exact: true }).click();
   await expect(page.getByText(/Connection enabled/)).toBeVisible();
   await expectTermsHidden(page);
   await expectUniqueIds(page);
