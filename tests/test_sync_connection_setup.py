@@ -115,3 +115,27 @@ def test_setup_rejects_multisource_and_unauthenticated_confirmation(api_client):
         assert execute(client, token, plan).status_code == 409
         plan = preview(client, token)
         assert client.post("/api/sync/execute", headers=_headers(), json={"preview_token": plan["preview_token"], "enable_connection": True}).status_code == 401
+
+
+def test_lock_during_remote_revalidation_cannot_enable_or_import(api_client):
+    from vault_unified.session import sessions
+    from vault_unified.sync_prefs import load_prefs
+    client, path = api_client
+    token = _unlock(client)
+    adapter = FakeBitwarden()
+    remote(adapter)
+    client.put("/api/sync/preferences", headers=_headers(token), json={"enabled_sources": []})
+    with patch("vault_unified.manager.get_adapter", return_value=adapter), patch("vault_unified.sync.engine.get_adapter", return_value=adapter):
+        plan = preview(client, token)
+        before = path.read_bytes()
+        vault = sessions.get(token)
+        original = vault.preview_sync
+        def revoked(*args, **kwargs):
+            fresh = original(*args, **kwargs)
+            sessions.lock_all()
+            return fresh
+        with patch.object(vault, "preview_sync", side_effect=revoked):
+            assert execute(client, token, plan).status_code == 401
+        assert path.read_bytes() == before
+        assert load_prefs(path).enabled_sources == []
+        assert adapter.create_calls == adapter.update_calls == adapter.delete_calls == 0
