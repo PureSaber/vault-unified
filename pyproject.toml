@@ -45,3 +45,4 @@ vault_unified = ["wordlists/*.txt", "wordlists/*.md", "sharing/web/*.html", "sha
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["rustsec_review: maintenance review deadlines, reported separately from functional and vulnerability checks"]

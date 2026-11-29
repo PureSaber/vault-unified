@@ -1,34 +1,39 @@
 # RustSec risk register
 
-Owner: security and release owner. Reviewed 2026-10-23 for the Windows
-`x86_64-pc-windows-msvc` target.
+Last reviewed: 2026-11-29
 
-CI runs `cargo-audit` against the proposed `Cargo.lock` with the current RustSec
-database and without advisory suppression. A vulnerability fails the job. The
-review records remaining informational findings; it is not an ignore list.
+Reviewed the current main dependency lock (v1.4.1, including the `url 2.5.9`
+and `cookie 0.18.3` fixes). The unfiltered pinned `cargo-audit 0.22.2` report
+against advisory database `3eebb903ba6c43f60c57dc0e15fa61eef06231d1`
+(2026-11-28; fetched again for this review) contains **0 vulnerabilities** and
+**9 informational/yanked findings**. No advisory was ignored.
 
-## Current evidence
-
-[CI run 39904514664](https://github.com/PureSaber/vault-unified/actions/runs/39904514664)
-audited commit `d66e3923b53ed28ed70a283db1ffd82998b72d97` with the pinned,
-download-verified `cargo-audit 0.22.2`: **0 vulnerabilities and 5 informational
-warnings** (1,349 advisories loaded). The same run's `desktop` job built and
-tested the Windows target with this dependency change. The identical command was
-also run locally on 2026-10-23 against advisory database commit
-`640bf5a9f06e66d8721e8772766531fe77c8630d` with the same result. The actual
-audit remains a required check for subsequent commits.
-
-Each informational finding was checked with
-`cargo tree --offline --locked --target x86_64-pc-windows-msvc --invert <package>`;
-none appears in the Windows target graph.
+For every row, ran `cargo tree --offline --locked --target
+x86_64-pc-windows-msvc --invert <package>` against the current lockfile.
+Only Tokio is present in the Windows target. Its advisory names Unix `AsyncFd`
+constructors; that module is not compiled on Windows. The other eight packages
+are absent from the Windows target. The table records these findings rather
+than upgrading unrelated Linux GUI dependencies or changing runtime behavior.
 
 | Advisory | Package | Kind | Windows reachability | Disposition |
 |---|---|---|---|---|
-| [RUSTSEC-2024-0370](https://rustsec.org/advisories/RUSTSEC-2024-0370.html) | `proc-macro-error 1.0.4` | unmaintained | Absent; GTK3 build macros on Linux | Track upstream replacement; review by 2026-11-20 |
-| [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) | `glib 0.18.5` | unsound iterator implementation | Absent; Linux GTK3 stack | Track compatible upstream fix; review by 2026-11-20 |
-| [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370.html) | `zvariant 5.15.0` | unmaintained | Absent; Linux D-Bus path of `tauri-plugin-single-instance` via `zbus 5.19.0` | Track upstream replacement; review by 2026-11-20 |
-| [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371.html) | `zbus_names 4.3.4` | unmaintained | Absent; same `zbus` path | Track upstream replacement; review by 2026-11-20 |
-| [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372.html) | `zvariant_derive 5.15.0` | unmaintained | Absent; same `zbus` path | Track upstream replacement; review by 2026-11-20 |
+| [RUSTSEC-2024-0370](https://rustsec.org/advisories/RUSTSEC-2024-0370.html) | `proc-macro-error 1.0.4` | unmaintained | Absent; GTK3 macros | Track upstream replacement; review by 2026-12-29 |
+| [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) | `glib 0.18.5` | unsound iterator | Absent; GTK3 | GTK3 requires this version series; review by 2026-12-29 |
+| [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370.html) | `zvariant 5.15.0` | unmaintained | Absent; Linux D-Bus | Track upstream replacement; review by 2026-12-29 |
+| [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371.html) | `zbus_names 4.3.4` | unmaintained | Absent; Linux D-Bus | Track upstream replacement; review by 2026-12-29 |
+| [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372.html) | `zvariant_derive 5.15.0` | unmaintained | Absent; Linux D-Bus | Track upstream replacement; review by 2026-12-29 |
+| [RUSTSEC-2026-0386](https://rustsec.org/advisories/RUSTSEC-2026-0386.html) | `tokio 1.53.1` | unsound Unix AsyncFd constructors | Tokio present; affected Unix module absent | Compatible patched version is 1.53.3; track normal dependency update; review by 2026-12-29 |
+| [RUSTSEC-2026-0486](https://rustsec.org/advisories/RUSTSEC-2026-0486.html) | `rustix 1.1.5` | unsound xattr buffers | Absent | Compatible fix is 1.1.6; track normal dependency update; review by 2026-12-29 |
+| [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) | `chrono 0.4.45` | unmaintained | Absent | No patched version; track upstream replacement; review by 2026-12-29 |
+| Yanked package | `async-executor 1.14.0` | yanked | Absent; Linux async/D-Bus dependencies | Locked transitive dependency; track normal update; review by 2026-12-29 |
+
+The next review is in 30 days because the remaining findings do not affect the
+shipped Windows target. Recheck immediately if the lockfile, supported platforms,
+or advisory severity changes. Review dates remain strictly checked in the
+separate **RustSec review deadlines** CI job. Functional tests, Python dependency
+audit and secret scanning have independent matrix runs. The unfiltered RustSec
+vulnerability audit remains a required release dependency; review deadlines do
+not stand in for that audit.
 
 ## Updater dependency decision (2026-10-23)
 
