@@ -29,6 +29,9 @@ Storage permissions must not be mistaken for expired authorization. The draft ro
 - Focused renderer regression: **18 passed**, including idle/manual lock, latest attachment flush, failed exit/retry, system lock during a pending exit, explicit discard, browser import and the existing navigation guards.
 - Real Chromium extension with an isolated live API: pair, capture/save, fill, generate/update/history, lock/resume and forget all passed. Creation saves once; updates retain their target/history confirmation.
 - TypeScript lint, 18 browser-inline-worker tests, repository secret scan and generated-artifact scans passed.
+- Complete follow-up renderer run: **206 passed, 1 failed** at the existing English Passkey wrong-RP response wait (expected SecurityError, still Waiting after five seconds). Both language versions then passed unchanged in a focused rerun (**2 passed**); its artifact scan passed.
+- Follow-up Rust library/updater transport run: **12 passed**. The complete native desktop lifecycle passed locally, including global shortcuts, tray behavior, single instance, session/suspend notifications, sidecar shutdown and exact native-exit recovery. CI exposed a test selector that assumed only one retained checkpoint; it now captures the successful exit checkpoint's ID and locates that exact item among all retained drafts, preserving field-equality assertions.
+- Follow-up Python CI on `fe2bd319`: **665 passed, 1 failed**, only the unchanged expired-register deadline check. The draft, concurrent-storage and real Windows read-only regressions passed there.
 
 ### Installed Windows acceptance
 
