@@ -82,6 +82,9 @@ test("failed automatic connection test preserves configuration and retries witho
     await configure(page);
     await expect(page.getByRole("region", { name: "Read-only preview", exact: true })).toBeVisible();
     expect(await (await page.request.get(`${sidecar.apiUrl}/entries`, { headers })).json()).toEqual([]);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
   } finally { await sidecar.stop(); }
 });
 

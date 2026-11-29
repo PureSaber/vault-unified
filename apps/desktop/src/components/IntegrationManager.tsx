@@ -169,7 +169,7 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange, onSy
     () => Object.fromEntries(items.map((item) => [item.source, item])),
     [items],
   );
-  const dirty = JSON.stringify(drafts) !== JSON.stringify(initialDrafts(items)) || JSON.stringify(prefs) !== JSON.stringify(savedPrefs) || preview !== null;
+  const dirty = JSON.stringify(drafts) !== JSON.stringify(initialDrafts(items)) || JSON.stringify(prefs) !== JSON.stringify(savedPrefs);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => { onSavingChange?.(busy !== null); }, [busy, onSavingChange]);
   useEffect(() => () => { onDirtyChange?.(false); onSavingChange?.(false); }, [onDirtyChange, onSavingChange]);
