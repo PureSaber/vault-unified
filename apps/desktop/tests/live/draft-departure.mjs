@@ -15,16 +15,18 @@ await mkdir(output, { recursive: true });
 await mkdir(join(directory, 'config'));
 await writeFile(join(directory, 'config/desktop-preferences.json'), JSON.stringify({ close_to_tray: false, shortcut: '', locale: 'en', check_updates: false }));
 const installed = process.argv[2];
+const production = process.argv[3] === '--production-installed';
+if (production && !installed) throw new Error('Production acceptance requires an installed EXE');
 const executable = installed ? resolve(installed) : join(directory, 'vault-pr121-acceptance.exe');
-if (installed) {
+if (installed && !(production && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP)) {
   const installDirectory = dirname(executable);
   if (dirname(installDirectory) !== resolve(tmpdir()) || !basename(installDirectory).startsWith('vault-pr121-generated-install-')) throw new Error('Installed acceptance requires an isolated generated installation');
-} else {
+} else if (!installed) {
   await copyFile(join(root, 'apps/desktop/src-tauri/target/debug/vault-unified-desktop.exe'), executable);
   await copyFile(join(root, 'apps/desktop/src-tauri/binaries/vault-api-sidecar.exe'), join(directory, 'vault-api-sidecar.exe'));
 }
 const helper = join(directory, 'native-window.ps1');
-await writeFile(helper, (await readFile(join(root, 'apps/desktop/tests/live/native-window.ps1'), 'utf8')).replaceAll('"Vault Unified generated test"', '"Vault Unified PR121 acceptance"'));
+await writeFile(helper, (await readFile(join(root, 'apps/desktop/tests/live/native-window.ps1'), 'utf8')).replaceAll('"Vault Unified generated test"', production ? '"Vault Unified"' : '"Vault Unified PR121 acceptance"'));
 const master = randomBytes(32).toString('hex'), password = randomBytes(24).toString('hex');
 const markers = new Set([master, password]);
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -49,7 +51,7 @@ async function start() {
   page = browser.contexts()[0].pages()[0]; page.setDefaultTimeout(20000);
   await page.waitForFunction(() => Boolean(window.__TAURI_INTERNALS__));
   await page.clock.install();
-  assert(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|identifier')) === 'com.puresaber.vault-unified.generated-test', 'Acceptance build has the wrong application identifier');
+  assert(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('plugin:app|identifier')) === (production ? 'com.puresaber.vault-unified' : 'com.puresaber.vault-unified.generated-test'), 'Acceptance build has the wrong application identifier');
   await page.evaluate(() => { localStorage.setItem('vault_locale', 'en'); localStorage.setItem('vault_hello_prompt', 'off'); });
   await page.reload();
   await page.getByLabel('Master password', { exact: true }).waitFor();
@@ -69,7 +71,18 @@ async function api(path) {
   assert(reply.ok, `Generated API request failed: ${path}`); return reply.json();
 }
 const native = action => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper, '-TargetProcessId', String(child.pid), '-Action', action], { windowsHide: true, encoding: 'utf8' }));
-const resume = () => page.getByRole('region', { name: 'Unfinished edits' }).getByRole('button', { name: 'Resume editing' }).click();
+async function resume(expectedNotes) {
+  const drafts = (await api('/personal/drafts')).items;
+  assert(drafts.length === 1, 'Acceptance must recover its exact single checkpoint');
+  const path = `/personal/drafts/${drafts[0].id}`;
+  const persisted = await api(path);
+  assert(persisted.draft.notes === expectedNotes, 'Encrypted checkpoint did not retain the expected latest notes');
+  const read = page.waitForResponse(response => response.url().endsWith(path) && response.request().method() === 'GET');
+  await page.getByRole('region', { name: 'Unfinished edits' }).getByRole('button', { name: 'Resume editing' }).click();
+  const response = await read;
+  assert(response.ok() && (await response.json()).draft.notes === expectedNotes, 'Renderer received a different recovery checkpoint');
+  await wait(async () => await page.getByLabel('Notes', { exact: true }).inputValue() === expectedNotes, 'Recovered notes did not initialize to the persisted checkpoint');
+}
 async function assertEncrypted() {
   const bytes = await readFile(join(directory, 'generated.vault'));
   assert(!bytes.includes(Buffer.from(master)) && !bytes.includes(Buffer.from(password)), 'Generated plaintext was present in the vault file');
@@ -120,7 +133,7 @@ try {
   assert(await page.getByRole('alertdialog').count() === 0, 'Manual locking requested draft deletion');
   await authenticate();
   await page.getByRole('region', { name: 'Unfinished edits' }).screenshot({ path: join(output, 'native-encrypted-draft-recovery.png') });
-  await resume();
+  await resume('Generated latest manual lock note');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated latest manual lock note', 'Manual lock lost the latest note');
   assert(await page.getByLabel('Password', { exact: true }).inputValue() === password, 'Manual lock lost the password');
   await page.getByRole('button', { name: 'More options', exact: true }).click();
@@ -132,7 +145,7 @@ try {
   native('close');
   await wait(() => child.exitCode !== null, 'Normal close did not finish after flushing'); browser = undefined;
   await wait(async () => { try { await fetch(stoppedAddress + '/browser/discovery'); return false; } catch { return true; } }, 'Bundled sidecar remained running after exit');
-  await start(); await authenticate(); await resume();
+  await start(); await authenticate(); await resume('Generated latest process exit note');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated latest process exit note', 'Process restart lost the exit checkpoint');
   await page.getByRole('button', { name: 'More options', exact: true }).click(); await page.getByText(/generated-native.txt/).waitFor();
   assert((await api('/entries')).length === 1 && JSON.stringify(await api(`/entries/${baselineId}?reveal=true`)) === baseline, 'Draft operations changed saved account data');
@@ -144,7 +157,7 @@ try {
   await page.getByText('Draft saved encrypted; resume after unlocking', { exact: true }).waitFor();
   await page.clock.fastForward(15 * 60 * 1000 + 1000);
   await page.getByLabel('Master password', { exact: true }).waitFor(); await page.clock.resume();
-  await authenticate(); await resume();
+  await authenticate(); await resume('Generated native idle note');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated native idle note', 'Idle lock lost the committed checkpoint');
   await discard();
   stage = 'system lock preempts pending exit';
@@ -176,7 +189,7 @@ try {
   native('session-unlock'); await authenticate(); release(); await acknowledged;
   await page.unroute('**/api/personal/drafts/*');
   await page.getByRole('button', { name: 'Lock now', exact: true }).waitFor();
-  await resume();
+  await resume('Generated committed checkpoint with pending acknowledgement');
   assert(child.exitCode === null, 'Late checkpoint acknowledgement exited the new session');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated committed checkpoint with pending acknowledgement', 'System lock damaged the committed checkpoint');
   await discard();

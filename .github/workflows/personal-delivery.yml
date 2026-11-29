@@ -22,6 +22,9 @@ permissions:
 
 jobs:
   installed-personal-edition:
+    # Draft release assets are visible only to callers with repository push access.
+    permissions:
+      contents: write
     runs-on: windows-2022
     timeout-minutes: 50
     env:
