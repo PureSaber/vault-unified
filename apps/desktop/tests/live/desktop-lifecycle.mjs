@@ -142,10 +142,9 @@ try {
   await page.getByRole('button', { name: 'Passwords', exact: true }).click();
   await page.getByRole('button', { name: 'Add password', exact: true }).click();
   await page.getByLabel('Website or app name', { exact: true }).fill('Generated unsaved native draft');
-  native('close'); await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
-  assert(await page.getByLabel('Website or app name', { exact: true }).inputValue() === 'Generated unsaved native draft', 'Cancelled native exit must retain draft');
+  await page.getByLabel('Notes', { exact: true }).fill('Generated latest native exit note');
   const apiAddress = await page.evaluate(async () => (await window.__TAURI_INTERNALS__.invoke('get_api_runtime_config')).base_url);
-  native('close'); await page.getByRole('button', { name: 'Discard and close', exact: true }).click();
+  native('close');
   await wait(() => child.exitCode !== null); browser = undefined;
   await wait(async () => { try { await fetch(`${apiAddress}/browser/discovery`); return false; } catch { return true; } });
   step = 'restart, locked shortcut and persisted settings';
@@ -156,12 +155,15 @@ try {
   await page.getByLabel('Master password', { exact: true }).fill(master);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
   await dialog().getByRole('option').waitFor();
-  assert(await dialog().getByRole('option').count() === 1, 'Unsaved draft must not have persisted');
+  assert(await dialog().getByRole('option').count() === 1, 'A recovered draft must not be committed as an account');
   await dialog().getByRole('button', { name: 'Close', exact: true }).click();
   const restored = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('get_desktop_status'));
   assert(!restored.preferences.close_to_tray, 'Preferences must survive restart');
+  await page.getByRole('region', { name: 'Unfinished edits' }).getByRole('button', { name: 'Resume editing' }).click();
+  assert(await page.getByLabel('Website or app name', { exact: true }).inputValue() === 'Generated unsaved native draft', 'Native exit must preserve the encrypted draft');
+  assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated latest native exit note', 'Native exit must flush the latest fields');
   native('close'); await wait(() => child.exitCode !== null); browser = undefined;
-  console.log(JSON.stringify({ nativeQuickSearch: true, globalShortcutFromAnotherWindow: true, closeToTray: true, singleInstance: true, dirtyExit: true, lockedRestart: true, preferencesPersisted: true, qrImageUnderNativeCsp: true, shortcutToggle: true, sidecarShutdown: true, nativeSessionNotifications: true, nativeSuspendNotifications: true, pendingDraftClearedOnSystemLock: true, resumeStayedLocked: true, passkeyApprovalWindow: true }));
+  console.log(JSON.stringify({ nativeQuickSearch: true, globalShortcutFromAnotherWindow: true, closeToTray: true, singleInstance: true, dirtyExit: true, encryptedDraftExitRecovery: true, lockedRestart: true, preferencesPersisted: true, qrImageUnderNativeCsp: true, shortcutToggle: true, sidecarShutdown: true, nativeSessionNotifications: true, nativeSuspendNotifications: true, pendingDraftClearedOnSystemLock: true, resumeStayedLocked: true, passkeyApprovalWindow: true }));
 } catch (error) {
   console.error(`Generated desktop lifecycle failed at ${step}: ${String(error.message).split(master).join('[generated]').split(password).join('[generated]')}`);
   process.exitCode = 1;

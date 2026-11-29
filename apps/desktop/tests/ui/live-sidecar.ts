@@ -6,7 +6,7 @@ import type { Frame, Page, Request, Response } from "@playwright/test";
 import { testData } from "./test-data";
 
 /** Real isolated API, with only Tauri's runtime-config handoff substituted. */
-export async function startGeneratedSidecar(page: Page, options: { oldPayload?: boolean; personalSync?: boolean; sharing?: boolean } = {}) {
+export async function startGeneratedSidecar(page: Page, options: { oldPayload?: boolean; personalSync?: boolean; sharing?: boolean; nativeHarness?: boolean } = {}) {
   const root = resolve(process.cwd(), "../..");
   const directory = await mkdtemp(join(tmpdir(), "vault-renderer-generated-"));
   let child: ChildProcess | undefined;
@@ -137,13 +137,28 @@ export async function startGeneratedSidecar(page: Page, options: { oldPayload?: 
     });
     apiOrigin = `http://127.0.0.1:${port}`;
     await page.addInitScript((config) => {
+      const callbacks = new Map<number, (event: unknown) => void>();
+      const events = new Map<string, number>();
+      let counter = 0;
+      const nativeHarness = { exits: 0, emit: (event: string) => callbacks.get(events.get(event)!)?.({ event, payload: null }) };
+      if (config.nativeHarness) Object.assign(window, { isTauri: true, nativeHarness, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} } });
       Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {
-        invoke: async (command: string) => {
+        transformCallback: (callback: (event: unknown) => void) => { callbacks.set(++counter, callback); return counter; },
+        invoke: async (command: string, args?: { event?: string; handler?: number }) => {
+          if (config.nativeHarness) {
+            if (command === "plugin:event|listen") { events.set(args!.event!, args!.handler!); return args!.handler; }
+            if (command === "plugin:event|unlisten") { events.delete(args!.event!); return; }
+            if (command === "get_desktop_status") return { preferences: { close_to_tray: false, shortcut: "", locale: "en", check_updates: false }, tray_available: true, shortcut_registered: false };
+            if (command === "desktop_ready") return false;
+            if (command === "exit_desktop") { ++nativeHarness.exits; return; }
+            if (command === "windows_hello_status") return { supported: false, ready: false, busy: false };
+            if (command === "cancel_windows_hello" || command === "cancel_auto_type") return;
+          }
           if (command === "get_api_runtime_config") return config;
           throw new Error("Native commands are outside this renderer journey");
         },
       } });
-    }, { base_url: `http://127.0.0.1:${port}/api`, bootstrap_secret: testData.bootstrapSecret, instance_id: "generated-renderer-api" });
+    }, { base_url: `http://127.0.0.1:${port}/api`, bootstrap_secret: testData.bootstrapSecret, instance_id: "generated-renderer-api", nativeHarness: Boolean(options.nativeHarness) });
     return { stop, drain, directory, apiUrl: `http://127.0.0.1:${port}/api` };
   } catch (error) {
     await stop();

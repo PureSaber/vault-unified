@@ -89,7 +89,7 @@ test("explicitly discarding an edit removes its encrypted recovery checkpoint", 
   } finally { await sidecar.stop(); }
 });
 
-test("a failed draft deletion still allows immediate manual locking", async ({ page }, testInfo) => {
+test("manual locking retains the checkpoint without invoking discard", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   const sidecar = await startGeneratedSidecar(page);
   try {
@@ -101,13 +101,13 @@ test("a failed draft deletion still allows immediate manual locking", async ({ p
     await page.getByRole("button", { name: "Add password", exact: true }).click();
     await page.getByLabel("Website or app name", { exact: true }).fill("Generated retained checkpoint");
     await expect(page.getByText("Draft saved encrypted; resume after unlocking", { exact: true })).toBeVisible();
-    testInfo.annotations.push({ type: "expected-request-failures", description: "1" });
+    let deletions = 0;
     await page.route("**/api/personal/drafts/*", route => route.request().method() === "DELETE"
-      ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Generated draft deletion failure" }) })
+      ? (deletions++, route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "Generated draft deletion failure" }) }))
       : route.continue());
     await page.getByRole("button", { name: "Lock now", exact: true }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes", exact: true }).click();
     await expect(page.getByLabel("Master password", { exact: true })).toBeVisible();
+    expect(deletions).toBe(0);
     await page.unroute("**/api/personal/drafts/*");
     await page.getByLabel("Master password", { exact: true }).fill(testData.masterPassword);
     await page.getByRole("button", { name: "Unlock", exact: true }).click();

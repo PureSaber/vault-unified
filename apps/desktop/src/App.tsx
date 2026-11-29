@@ -58,6 +58,9 @@ function AppShell() {
   const [editEntry, setEditEntry] = useState<Entry | null>(null);
   const [recovery, setRecovery] = useState<RecoveredEdit | null>(null);
   const draftActions = useRef<DraftActions | null>(null);
+  const [departureSaving, setDepartureSaving] = useState(false);
+  const departureInFlight = useRef(false);
+  const workspaceEpoch = useRef(0);
   const registerDraftActions = useCallback((actions: DraftActions | null) => { draftActions.current = actions; }, []);
   const [securityTask, setSecurityTask] = useState("overview");
   const [shareEntryId, setShareEntryId] = useState("");
@@ -89,6 +92,9 @@ function AppShell() {
   localeRef.current = locale;
 
   const clearWorkspace = useCallback(() => {
+    ++workspaceEpoch.current;
+    departureInFlight.current = false;
+    setDepartureSaving(false);
     cancelHello();
     if (isTauri()) void api.cancelAutoType().catch(() => {});
     setUnlocked(false);
@@ -348,7 +354,7 @@ function AppShell() {
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.key.toLowerCase() === "k" && !event.altKey && !event.metaKey && unlocked) {
+      if (event.ctrlKey && event.key.toLowerCase() === "k" && !event.altKey && !event.metaKey && unlocked && !departureInFlight.current) {
         event.preventDefault();
         if (!pendingAction) setQuickSearch(value => !value);
       }
@@ -363,7 +369,7 @@ function AppShell() {
 
   function requestNavigation(target: Page, force = false, entry?: Entry) {
     if (!force && target === page && ["security", "sharing", "settings", "connections"].includes(target)) return;
-    if (editorSaving && !force) {
+    if ((editorSaving || departureInFlight.current) && !force) {
       showToast(locale === "zh" ? "正在保存，请等待完成" : "Save in progress; please wait", "info");
       return;
     }
@@ -378,12 +384,31 @@ function AppShell() {
     if (target === "conflicts" || target === "connections") void refreshConflicts();
   }
 
+  async function preserveDraftAndLeave(kind: "lock" | "close") {
+    if (departureInFlight.current) return;
+    departureInFlight.current = true;
+    setDepartureSaving(true);
+    const epoch = workspaceEpoch.current;
+    try {
+      await draftActions.current?.flush();
+      if (epoch !== workspaceEpoch.current || !hasToken()) return;
+      if (kind === "lock") await performLock();
+      else await exitDesktop();
+    } catch {
+      if (epoch !== workspaceEpoch.current || !hasToken()) return;
+      draftActions.current?.resume();
+      showToast(locale === "zh" ? "未能保存草稿或完成操作，编辑仍保留在当前窗口。请重试。" : "Could not save the draft or complete the action. Your edit is still open. Try again.", "error");
+    } finally { if (epoch === workspaceEpoch.current) { departureInFlight.current = false; setDepartureSaving(false); } }
+  }
+
   function handleLock() {
     setQuickSearch(false);
+    if (departureInFlight.current) return;
     if (editorSaving) {
       showToast(locale === "zh" ? "正在保存，请等待完成" : "Save in progress; please wait", "info");
       return;
     }
+    if (page === "editor" && draftActions.current) { void preserveDraftAndLeave("lock"); return; }
     if (editorDirty) {
       setPendingAction({ kind: "lock" });
       return;
@@ -393,13 +418,15 @@ function AppShell() {
 
   function requestExit() {
     setQuickSearch(false);
+    if (departureInFlight.current) return;
     if (editorSaving) { showToast(locale === "zh" ? "正在保存，请等待完成后再退出" : "Save in progress; wait before quitting", "info"); return; }
+    if (page === "editor" && draftActions.current) { void preserveDraftAndLeave("close"); return; }
     if (editorDirty) { setPendingAction({ kind: "close" }); return; }
     void exitDesktop().catch(() => showToast(locale === "zh" ? "退出失败，请重试" : "Could not quit. Try again.", "error"));
   }
 
   nativeHandlers.current = {
-    search: () => { if (!unlocked) pendingQuickSearch.current = true; else if (!pendingAction && !connectPending) setQuickSearch(true); },
+    search: () => { if (!unlocked) pendingQuickSearch.current = true; else if (!pendingAction && !connectPending && !departureInFlight.current) setQuickSearch(true); },
     lock: handleLock,
     exit: requestExit,
   };
@@ -487,6 +514,7 @@ function AppShell() {
           {navItems.map(({ id, label }) => (
             <button
               key={id}
+              disabled={departureSaving}
               type="button"
               className={activePage === id ? "active" : ""}
               onClick={() => { setShareEntryId(""); requestNavigation(id); }}
@@ -495,13 +523,14 @@ function AppShell() {
               <Icon name={id} /><span>{label}</span>
             </button>
           ))}
-          <button type="button" onClick={() => setQuickSearch(true)} title="Ctrl+K"><Icon name="search" /><span>{locale === "zh" ? "快捷搜索" : "Quick search"}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+          <button type="button" disabled={departureSaving} onClick={() => setQuickSearch(true)} title="Ctrl+K"><Icon name="search" /><span>{locale === "zh" ? "快捷搜索" : "Quick search"}</span><kbd aria-hidden="true">Ctrl K</kbd></button>
           <button type="button" className="nav-lock" onClick={handleLock}>
             <Icon name="lock" /><span>{t("nav.lockNow")}</span>
           </button>
         </nav>
       </header>
-      <main className={`main ${["passwords", "details", "editor"].includes(page) ? "main-passwords" : ""}`} id="main-content">
+      <main aria-busy={departureSaving} className={`main ${["passwords", "details", "editor"].includes(page) ? "main-passwords" : ""}`} id="main-content">
+        {departureSaving && <p role="status">{locale === "zh" ? "正在加密保存草稿…" : "Saving encrypted draft…"}</p>}
         {["passwords", "details", "editor"].includes(page) && (
           <>
             {conflictCount > 0 && (
@@ -539,7 +568,7 @@ function AppShell() {
                 />
               </section>
               <section className="detail-pane">
-                {page === "editor" ? <EntryForm key={recovery?.id || editEntry?.id || "new"} entry={editEntry} recovery={recovery} onDraftActions={registerDraftActions} onDirtyChange={setEditorDirty} onSavingChange={setEditorSaving} onDone={finishEditor} />
+                {page === "editor" ? <EntryForm key={recovery?.id || editEntry?.id || "new"} entry={editEntry} recovery={recovery} suspending={departureSaving} onDraftActions={registerDraftActions} onDirtyChange={setEditorDirty} onSavingChange={setEditorSaving} onDone={finishEditor} />
                   : editEntry ? <ItemDetail key={editEntry.id} entry={editEntry} onEdit={entry => openEntry(entry, "editor")} onBack={() => requestNavigation("passwords")}
                     onShare={entry => { setShareEntryId(entry.id); requestNavigation("sharing"); }} />
                   : <div className="detail-empty"><span className="detail-empty-icon"><Icon name="vault" size={36} /></span><h2>{locale === "zh" ? "你的账号，井然有序" : "Your accounts, in one place"}</h2><p>{locale === "zh" ? "选择一个账号，查看详情并复制所需内容。" : "Select an account to view its details and copy what you need."}</p><span className="field-hint">{locale === "zh" ? "使用 Ctrl+K 快速查找" : "Use Ctrl+K to find an account quickly"}</span></div>}

@@ -63,6 +63,7 @@ for (const failedRead of ["entry", "history"] as const) {
 test("keeps custom-field focus stable and guards navigation, cancel, and manual lock", async ({ page }) => {
   const sidecar = new MockAuthenticatedSidecar();
   await sidecar.install(page);
+  await page.route("**/personal/format", route => route.fulfill({ json: { version: 3, current_version: 3 } }));
   await createVault(page);
 
   await page.getByRole("button", { name: "Add password", exact: true }).click();
@@ -89,14 +90,14 @@ test("keeps custom-field focus stable and guards navigation, cancel, and manual 
   await expect(page.getByLabel("Website or app name", { exact: true })).toHaveValue("Generated unsaved draft");
   await expect(page.getByRole("button", { name: "Connections", exact: true })).toBeFocused();
 
-  await page.getByRole("button", { name: "Lock now", exact: true }).click();
-  await expect(page.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeVisible();
-  await page.getByRole("button", { name: "Keep editing", exact: true }).click();
-  expect(sidecar.writes).toEqual({ create: 0, update: 0, delete: 0 });
-
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect(page.getByLabel("Search vault")).toBeVisible();
+  await page.getByRole("button", { name: "Add password", exact: true }).click();
+  await page.getByLabel("Website or app name", { exact: true }).fill("Generated checkpoint on lock");
+  await page.getByRole("button", { name: "Lock now", exact: true }).click();
+  await expect(page.getByLabel("Master password", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   expect(sidecar.persistedEntries).toEqual([]);
   expect(sidecar.writes).toEqual({ create: 0, update: 0, delete: 0 });
 });

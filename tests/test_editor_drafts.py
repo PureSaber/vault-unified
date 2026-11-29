@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import os
 import secrets
+import stat
 from uuid import uuid4
 from unittest.mock import patch
 import pytest
 
 from test_browser_daily_use import app
 from vault_unified.editor_drafts import NAMESPACE, MAX_DRAFT_BYTES, records, save
+from vault_unified.crypto import recover_encrypted_file
 from vault_unified.local_store import LocalVault
 from vault_unified.models import SecretEntry
 from vault_unified.personal_sync.payload import project, materialize
@@ -122,6 +125,56 @@ def test_checkpoint_failure_leaves_previous_encrypted_checkpoint_intact(app):
         response = app.client.put(f"/api/personal/drafts/{draft_id}", headers=app.desktop, json={"content": draft_content()})
     assert response.status_code == 409 and app.path.read_bytes() == before
     assert records(app.vault.local)[draft_id]["content"] == content
+
+
+def test_storage_permission_failure_keeps_session_and_prior_checkpoint(app):
+    draft_id, content = str(uuid4()), draft_content()
+    save(app.vault.local, draft_id, content)
+    before = app.path.read_bytes()
+    with patch.object(app.vault.local, "_write_payload", side_effect=PermissionError("generated read-only storage")):
+        response = app.client.put(f"/api/personal/drafts/{draft_id}", headers=app.desktop, json={"content": draft_content()})
+    assert response.status_code == 409 and app.path.read_bytes() == before
+    assert app.client.get("/api/entries", headers=app.desktop).status_code == 200
+    assert app.client.get(f"/api/personal/drafts/{draft_id}", headers=app.desktop).json() == content
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows read-only replacement semantics")
+def test_read_only_vault_retains_session_and_checkpoint_through_storage_recovery(app):
+    draft_id, content = str(uuid4()), draft_content()
+    url = f"/api/personal/drafts/{draft_id}"
+    save(app.vault.local, draft_id, content)
+    before = app.path.read_bytes()
+    next_content = draft_content()
+    try:
+        app.path.chmod(stat.S_IREAD)
+        response = app.client.put(url, headers=app.desktop, json={"content": next_content})
+        assert response.status_code == 409 and app.path.read_bytes() == before
+        assert app.client.get("/api/entries", headers=app.desktop).status_code == 200
+        assert app.client.get(url, headers=app.desktop).json() == content
+    finally:
+        app.path.chmod(stat.S_IREAD | stat.S_IWRITE)
+    # The existing durable writer deliberately retains its interrupted journal.
+    assert app.client.put(url, headers=app.desktop, json={"content": next_content}).status_code == 409
+    assert app.client.get(url, headers=app.desktop).json() == content
+    plan = recover_encrypted_file(app.path, app.master, dry_run=False)
+    assert plan.action == "discard_uncommitted" and app.path.read_bytes() == before
+    assert app.client.put(url, headers=app.desktop, json={"content": next_content}).status_code == 200
+    assert app.client.get(url, headers=app.desktop).json() == next_content
+
+
+def test_concurrent_file_writer_rejects_checkpoint_without_overwriting_disk(app):
+    draft_id, content = str(uuid4()), draft_content()
+    save(app.vault.local, draft_id, content)
+    other = LocalVault(app.path, app.master)
+    account = SecretEntry(title="Generated concurrent account")
+    other.commit_entry(account, create=True)
+    before = app.path.read_bytes()
+    response = app.client.put(f"/api/personal/drafts/{draft_id}", headers=app.desktop, json={"content": draft_content()})
+    assert response.status_code == 409 and app.path.read_bytes() == before
+    assert app.client.get("/api/entries", headers=app.desktop).status_code == 200
+    reopened = LocalVault(app.path, app.master)
+    assert records(reopened)[draft_id]["content"] == content
+    assert reopened.get(account.id) == account
 
 
 def test_lock_between_dependency_resolution_and_checkpoint_commit_rejects_write(app, monkeypatch):

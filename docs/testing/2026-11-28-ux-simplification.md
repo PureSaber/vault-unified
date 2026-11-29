@@ -17,9 +17,30 @@ Only authenticated desktop requests can list, read, checkpoint or delete editor 
 
 Drafts are not account records. They are excluded from current-client computer synchronization and ordinary account exports, and retained by encrypted backups. Checkpoint writes preserve the existing atomic-write and concurrent-file checks. A failed write keeps the prior checkpoint. Up to 20 incomplete edits are retained, with an 8 MiB per-checkpoint limit; the vault writer also enforces its existing total limits.
 
-Recovered edits carry the original `expected_updated_at`. Saving a recovered edit cannot overwrite an account changed since editing began. Queue serialization prevents a slow attachment conversion or late autosave from recreating a checkpoint after Save/discard. Lock still removes the sensitive workspace immediately. Recovery restores the last successfully encrypted checkpoint; the editor distinguishes saving, saved and failed states.
+Recovered edits carry the original `expected_updated_at`. Saving a recovered edit cannot overwrite an account changed since editing began. Queue serialization prevents a slow attachment conversion or late autosave from recreating a checkpoint after Save/discard. Manual lock and normal exit drain prior writes and encrypt the latest fields and attachments before leaving. Controls freeze while this completes. Failure keeps the edit open. Idle/system locking clears the workspace immediately without waiting for that flush. Recovery restores the last successfully encrypted checkpoint; the editor distinguishes saving, saved and failed states.
 
-## Validation
+## PR #121 follow-up acceptance
+
+Normal editor lock/exit no longer invokes the explicit-discard path. A workspace epoch prevents a delayed checkpoint response from locking or exiting a newly unlocked session. Explicit Cancel/discard still deletes the checkpoint.
+
+Storage permissions must not be mistaken for expired authorization. The draft route now translates only session-entry `PermissionError` to 401; failed filesystem writes, pending storage recovery and concurrent-file changes return 409 while retaining the session and prior checkpoint. The durable storage journal and recovery policy are unchanged. A Windows read-only-file test verifies that the old ciphertext survives, the session remains usable, explicit storage recovery discards the uncommitted transaction, and retry then succeeds. A separate two-writer test verifies the external account write is never overwritten.
+
+- Related backend regression: **80 passed**, including **14** draft cases.
+- Focused renderer regression: **18 passed**, including idle/manual lock, latest attachment flush, failed exit/retry, system lock during a pending exit, explicit discard, browser import and the existing navigation guards.
+- Real Chromium extension with an isolated live API: pair, capture/save, fill, generate/update/history, lock/resume and forget all passed. Creation saves once; updates retain their target/history confirmation.
+- TypeScript lint, 18 browser-inline-worker tests, repository secret scan and generated-artifact scans passed.
+
+### Installed Windows acceptance
+
+Built the embedded Windows WebView EXE and PyInstaller sidecar from this worktree, then bundled and silently installed an NSIS **debug acceptance build** with the separate product name `Vault Unified PR121 acceptance` and identifier `com.puresaber.vault-unified.generated-test`. The installation and generated vault/profile used isolated temporary directories. The test ran the installed EXE in place, checked the identifier and sidecar hash, then uninstalled this acceptance product.
+
+`node apps/desktop/tests/live/draft-departure.mjs <isolated-installed-exe>` exercises real WebView2, native IPC/events and the bundled API. All eleven acceptance outcomes passed: manual latest-draft lock; idle recovery; normal native close; process restart; attachment recovery; explicit discard; Chrome and Edge import/duplicate/undo; system lock preemption of a pending exit; ignoring the late acknowledgement; exact saved-account preservation; and absence of generated plaintext in the encrypted file and browser storage. Idle time is advanced using the renderer clock; system locking sends the session notification only to the owned test process. A delayed acknowledgement is held after a real encrypted write to test the native race.
+
+The [receipt](ux-simplification-20261128/receipt.json) records EXE/sidecar hashes. NSIS installer SHA-256: `eac921a88a24ddf84bc1566e137448c045bc88201c91c25ab41a63ceb10363fd`. Screenshot contents were marker-scanned and visually inspected.
+
+![Installed Windows draft recovery](ux-simplification-20261128/native-encrypted-draft-recovery.png)
+
+## Initial implementation validation
 
 - `python -m pytest tests/test_editor_drafts.py -q`: 11 passed. Covers encrypted persistence/reopen, lock denial, browser denial, synchronization exclusion/preservation, atomic Save cleanup, failed writes, stale versions, idempotent discard, malformed/oversized input, old payloads, lock/commit races, and preservation by an ordinary older-style entry write.
 - Final related backend regression (`test_editor_drafts`, `test_api_entries`, `test_generation_history`, `test_import_flow`, `test_personal_sync_replica`, `test_personal_sync_engine`): 77 passed.
@@ -37,7 +58,7 @@ After the final request-lifetime fixes:
 
 - `run-ui-journeys.ps1 -TestFiles editor-draft-recovery.spec.ts,passkeys.spec.ts,personal-payload.spec.ts,uiux-refresh.spec.ts,transactional-entry-editor.spec.ts` (passed as a PowerShell array): 22 passed. Covers the real API, attachment recovery, checkpoint discard, bilingual upgrade/Passkey journeys, saved account integrity, and existing editor guards.
 - Targeted checkpoint/accessibility and organization-lock rerun: 7 passed, 1 teardown resource-error failure; a subsequent focused rerun passed both language versions of the old-session-401 case and the new failed-draft-deletion lock case (3 passed). The full-run failures were all exercised successfully in these reruns.
-- The failed bulk/favorite lock scenarios passed on rerun. Assertions and injected error counts remain unchanged. A failed checkpoint deletion still allows manual locking and keeps the encrypted checkpoint recoverable.
+- The failed bulk/favorite lock scenarios passed on rerun. Assertions and injected error counts remain unchanged. The follow-up above replaces the old manual-lock/discard behavior with a latest-checkpoint flush.
 - Axe checks cover the editor and recovery banner; DOM checks cover identifiers, accessible destructive controls and horizontal overflow. New editor-recovery tests use no retained network trace or automatic failure screenshot. Artifact marker scans passed.
 
 Screenshots below contain only generated labels/status; the browser password control is masked in its capture. These are renderer/extension UI checks with an isolated API, rather than an installed-app or novice-user study.
@@ -53,6 +74,12 @@ Screenshots below contain only generated labels/status; the browser password con
 The CI-pinned `cargo-audit 0.22.2` archive was verified against SHA-256 `0a7316540862c13d954f648917ceacca593747baed6eec180fafa590be2710ab`. Against current advisory database `3eebb903ba6c43f60c57dc0e15fa61eef06231d1`, the unchanged Cargo lockfile reports 2 vulnerabilities (`cookie 0.18.1`, RUSTSEC-2026-0594; `url 2.5.8`, RUSTSEC-2026-0592) and 8 informational warnings.
 
 The existing local Python environment reports 14 advisories across `filelock 3.32.3`, `msgpack 1.2.1` and `setuptools 84.0.0`. This PR does not change dependency declarations or lockfiles. These existing dependency findings and the overdue RustSec review need separate maintenance; no audit suppression or deadline extension is included.
+
+Independent inspection of [CI run 46217749249](https://github.com/PureSaber/vault-unified/actions/runs/46217749249) confirmed that desktop/native lifecycle, the complete renderer suite, and the separate sharing-service workflow passed at the original PR head. Python failed only its expired-register test (662 passed); RustSec failed on the two vulnerabilities above. Follow-up maintenance is tracked in [#122](https://github.com/PureSaber/vault-unified/issues/122).
+
+For the Windows target, `cargo tree --offline --locked --target x86_64-pc-windows-msvc --invert cookie -e features` shows only cookie's default feature, without private/secure cookie support. [RUSTSEC-2026-0594](https://rustsec.org/advisories/RUSTSEC-2026-0594.html) requires Unix fork and private-cookie nonce reuse; its stated conditions exclude Windows. This is not the vault's encryption implementation.
+
+`url 2.5.8` is present in the Windows target. [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592.html) aborts a process when untrusted nested `blob:` input reaches `Url::origin()` or `url::quirks::origin()`. Inspection found no call to these methods in the application, Tauri 2.12.3, wry 0.57.0 or reqwest 0.13.4 sources. The packaged UI uses local assets and WebView2; external sites open in the system browser. No trigger from account/CSV/draft content was established. This is a reachability assessment, not removal of the dependency finding: #122 still calls for a normal patched dependency update and indirect-path review. Audit commands and the risk register remain unchanged.
 
 ## Rollback
 

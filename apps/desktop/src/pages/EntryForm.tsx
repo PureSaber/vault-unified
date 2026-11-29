@@ -15,6 +15,7 @@ import { useTaskLifetime } from "../components/useTaskLifetime";
 import { useEncryptedDraft, type DraftActions } from "../components/useEncryptedDraft";
 
 interface Props {
+  suspending?: boolean;
   recovery?: RecoveredEdit | null;
   onDraftActions?: (actions: DraftActions | null) => void;
   entry?: Entry | null;
@@ -279,7 +280,7 @@ function interpolate(template: string, values: Record<string, string | number>) 
   );
 }
 
-export default function EntryForm({ entry, recovery, onDraftActions, onDone, onDirtyChange, onSavingChange }: Props) {
+export default function EntryForm({ entry, recovery, suspending = false, onDraftActions, onDone, onDirtyChange, onSavingChange }: Props) {
   const alive = useTaskLifetime();
   const { t, locale } = useI18n();
   const text = copy[locale];
@@ -561,14 +562,14 @@ export default function EntryForm({ entry, recovery, onDraftActions, onDone, onD
 
   return (
     <div className="card entry-editor-card">
-      {showGenerationHistory && <GenerationHistory onClose={() => setShowGenerationHistory(false)} onUse={password => patchDraft({ password })} />}
+      {showGenerationHistory && !suspending && <GenerationHistory onClose={() => setShowGenerationHistory(false)} onUse={password => patchDraft({ password })} />}
       <h2>{heading()}</h2>
-      <form onSubmit={handleSave} aria-busy={saving || draftBusy}>
+      <form onSubmit={handleSave} aria-busy={saving || draftBusy || suspending}>
         {dirty && personalReady && <p role="status" className="field-hint">{draftStatus === "saved"
           ? (locale === "zh" ? "草稿已加密保存，解锁后可继续编辑" : "Draft saved encrypted; resume after unlocking")
           : draftStatus === "error" ? (locale === "zh" ? "草稿未能保存，请继续编辑后重试或保存条目" : "Draft could not be saved. Edit again to retry, or save the entry")
           : (locale === "zh" ? "正在保存加密草稿…" : "Saving encrypted draft…")}</p>}
-        <fieldset className="form-controls" disabled={saving}>
+        <fieldset className="form-controls" disabled={saving || suspending}>
         {!isEdit && (
           <div className="field">
             <label className="field-label" htmlFor="entry-type">{text.type}</label>
