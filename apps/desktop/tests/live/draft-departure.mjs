@@ -18,7 +18,9 @@ const installed = process.argv[2];
 const production = process.argv[3] === '--production-installed';
 if (production && !installed) throw new Error('Production acceptance requires an installed EXE');
 const executable = installed ? resolve(installed) : join(directory, 'vault-pr121-acceptance.exe');
-if (installed && !(production && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP)) {
+const localRoot = process.env.VAULT_INSTALL_ACCEPTANCE_ROOT;
+const localAcceptance = Boolean(localRoot && dirname(resolve(localRoot)) === resolve(tmpdir()) && basename(localRoot).startsWith('vault-release-acceptance-'));
+if (installed && !(production && ((process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP) || localAcceptance))) {
   const installDirectory = dirname(executable);
   if (dirname(installDirectory) !== resolve(tmpdir()) || !basename(installDirectory).startsWith('vault-pr121-generated-install-')) throw new Error('Installed acceptance requires an isolated generated installation');
 } else if (!installed) {

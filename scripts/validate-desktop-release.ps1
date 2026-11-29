@@ -2,7 +2,8 @@ param(
     [string]$Version = "",
     [string]$SourceSha = "",
     [string]$RepoRoot = (Join-Path $PSScriptRoot ".."),
-    [switch]$SkipInstallerLifecycle
+    [switch]$SkipInstallerLifecycle,
+    [switch]$LocalGeneratedAcceptance
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,7 +12,13 @@ if (-not (Test-Path -LiteralPath (Join-Path $RepoRoot "pyproject.toml"))) {
     throw "Invalid repository root"
 }
 Set-Location -LiteralPath $RepoRoot
-$ValidationTempRoot = if ($env:RUNNER_TEMP) {
+if ($LocalGeneratedAcceptance) {
+    $env:VAULT_INSTALL_ACCEPTANCE_ROOT = Join-Path ([IO.Path]::GetTempPath()) ("vault-release-acceptance-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $env:VAULT_INSTALL_ACCEPTANCE_ROOT | Out-Null
+}
+$ValidationTempRoot = if ($LocalGeneratedAcceptance) {
+    $env:VAULT_INSTALL_ACCEPTANCE_ROOT
+} elseif ($env:RUNNER_TEMP) {
     $env:RUNNER_TEMP
 } elseif ($env:TEMP) {
     $env:TEMP
@@ -376,7 +383,7 @@ $msiLifecycleStatus = "not-run-user-deferred"
 if ($SkipInstallerLifecycle) {
     Write-Host "=== NSIS/MSI lifecycle smoke intentionally deferred; no installer was executed ==="
 } else {
-    if ($env:GITHUB_ACTIONS -ne "true" -or -not $env:RUNNER_TEMP) {
+    if (-not $LocalGeneratedAcceptance -and ($env:GITHUB_ACTIONS -ne "true" -or -not $env:RUNNER_TEMP)) {
         throw "Installer lifecycle requires a disposable CI worker; use -SkipInstallerLifecycle for local artifact checks."
     }
     if (@(Get-VaultUninstallEntries).Count -ne 0) { throw "Disposable worker already has an installation" }
