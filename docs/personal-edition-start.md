@@ -6,7 +6,7 @@
 2. 首次打开创建密码库，记好主密码。在“安全与恢复”设置独立位置的加密备份。
 3. “密码 → 从浏览器导入”选择 Chrome／Edge 导出的 CSV，检查预览后确认。
    导入成功后删除该明文 CSV。也可以直接添加账号。
-4. 解压配套 `Vault-Unified-Browser-Extension-v1.4.0.zip` 到长期保留的目录。
+4. 解压配套 `Vault-Unified-Browser-Extension-v1.4.1.zip` 到长期保留的目录。
    打开 `chrome://extensions` 或 `edge://extensions`，开启开发者模式并加载此目录。
 5. 在桌面“连接”生成配对码，在扩展输入本机地址和配对码。勾选长期授权后，
    下次解锁桌面即可恢复连接。按网站开启输入框建议或 Passkey 支持。
@@ -33,7 +33,7 @@
 
 ## 可选分享服务
 
-解压 `Vault-Unified-Sharing-Service-v1.4.0.zip`，按其中 `docs/encrypted-sharing.md`
+解压 `Vault-Unified-Sharing-Service-v1.4.1.zip`，按其中 `docs/encrypted-sharing.md`
 配置管理凭据并用 Python 或 Docker Compose 运行。桌面“分享”连接该服务。
 公网使用配置 HTTPS；本地开发可用回环地址。服务保存密文，链接密钥留在链接片段中。
 
