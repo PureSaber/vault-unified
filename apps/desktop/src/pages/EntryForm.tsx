@@ -293,7 +293,7 @@ export default function EntryForm({ entry, recovery, suspending = false, onDraft
   const [loadedFor, setLoadedFor] = useState<Entry | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [personalReady, setPersonalReady] = useState(false);
+  const [personalReady, setPersonalReady] = useState<boolean | null>(null);
   const [history, setHistory] = useState<Array<{ id: string; saved_at: string }>>([]);
   const [historyToRestore, setHistoryToRestore] = useState<string | null>(null);
   const [generationOptions, setGenerationOptions] = useState(defaultGenerationOptions);
@@ -628,7 +628,7 @@ export default function EntryForm({ entry, recovery, suspending = false, onDraft
               {showGeneratorOptions ? text.hideGeneratorOptions : text.generatorOptions}
             </button>
             {personalReady && <button type="button" className="ghost compact-disclosure" onClick={() => setShowGenerationHistory(true)}>{locale === "zh" ? "找回生成的密码" : "Recover a generated password"}</button>}
-            {showGeneratorOptions && <GeneratorOptions value={generationOptions} onChange={setGenerationOptions} historyEnabled={personalReady} />}
+            {showGeneratorOptions && <GeneratorOptions value={generationOptions} onChange={setGenerationOptions} historyEnabled={personalReady === true} />}
             </>}
             <div className="field">
               <label className="field-label" htmlFor="entry-url">{text.website}</label>

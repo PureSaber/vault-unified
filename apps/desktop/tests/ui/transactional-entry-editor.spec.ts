@@ -60,10 +60,10 @@ for (const failedRead of ["entry", "history"] as const) {
   });
 }
 
-test("keeps custom-field focus stable and guards navigation, cancel, and manual lock", async ({ page }) => {
+test("legacy navigation keeps custom-field focus and explicit discard; current-format manual lock checkpoints", async ({ page }) => {
   const sidecar = new MockAuthenticatedSidecar();
   await sidecar.install(page);
-  await page.route("**/personal/format", route => route.fulfill({ json: { version: 3, current_version: 3 } }));
+  await page.route("**/personal/format", route => route.fulfill({ json: { version: 2, current_version: 3 } }));
   await createVault(page);
 
   await page.getByRole("button", { name: "Add password", exact: true }).click();
@@ -93,6 +93,8 @@ test("keeps custom-field focus stable and guards navigation, cancel, and manual 
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect(page.getByLabel("Search vault")).toBeVisible();
+  await page.unroute("**/personal/format");
+  await page.route("**/personal/format", route => route.fulfill({ json: { version: 3, current_version: 3 } }));
   await page.getByRole("button", { name: "Add password", exact: true }).click();
   await page.getByLabel("Website or app name", { exact: true }).fill("Generated checkpoint on lock");
   await page.getByRole("button", { name: "Lock now", exact: true }).click();

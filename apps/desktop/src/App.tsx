@@ -374,7 +374,9 @@ function AppShell() {
       return;
     }
     if (editorDirty && !force) {
-      setPendingAction({ kind: "navigate", page: target, entry });
+      const action = { kind: "navigate", page: target, entry } as const;
+      if (page === "editor" && draftActions.current && draftActions.current.canPreserve() !== false) void preserveDraftAndLeave(action);
+      else setPendingAction(action);
       return;
     }
     setEditorDirty(false);
@@ -384,15 +386,21 @@ function AppShell() {
     if (target === "conflicts" || target === "connections") void refreshConflicts();
   }
 
-  async function preserveDraftAndLeave(kind: "lock" | "close") {
+  async function preserveDraftAndLeave(action: PendingAction) {
     if (departureInFlight.current) return;
     departureInFlight.current = true;
     setDepartureSaving(true);
     const epoch = workspaceEpoch.current;
     try {
-      await draftActions.current?.flush();
+      const preserved = await draftActions.current?.flush();
       if (epoch !== workspaceEpoch.current || !hasToken()) return;
-      if (kind === "lock") await performLock();
+      if (!preserved) {
+        draftActions.current?.resume();
+        setPendingAction(action);
+        return;
+      }
+      if (action.kind === "navigate") requestNavigation(action.page, true, action.entry);
+      else if (action.kind === "lock") await performLock();
       else await exitDesktop();
     } catch {
       if (epoch !== workspaceEpoch.current || !hasToken()) return;
@@ -408,7 +416,7 @@ function AppShell() {
       showToast(locale === "zh" ? "正在保存，请等待完成" : "Save in progress; please wait", "info");
       return;
     }
-    if (page === "editor" && draftActions.current) { void preserveDraftAndLeave("lock"); return; }
+    if (page === "editor" && draftActions.current && draftActions.current.canPreserve() !== false) { void preserveDraftAndLeave({ kind: "lock" }); return; }
     if (editorDirty) {
       setPendingAction({ kind: "lock" });
       return;
@@ -420,7 +428,7 @@ function AppShell() {
     setQuickSearch(false);
     if (departureInFlight.current) return;
     if (editorSaving) { showToast(locale === "zh" ? "正在保存，请等待完成后再退出" : "Save in progress; wait before quitting", "info"); return; }
-    if (page === "editor" && draftActions.current) { void preserveDraftAndLeave("close"); return; }
+    if (page === "editor" && draftActions.current && draftActions.current.canPreserve() !== false) { void preserveDraftAndLeave({ kind: "close" }); return; }
     if (editorDirty) { setPendingAction({ kind: "close" }); return; }
     void exitDesktop().catch(() => showToast(locale === "zh" ? "退出失败，请重试" : "Could not quit. Try again.", "error"));
   }
@@ -443,7 +451,12 @@ function AppShell() {
       window.dispatchEvent(new Event("vault-entries-changed"));
       setEditorSaving(false);
     }
-    requestNavigation(editEntry ? "details" : "passwords", Boolean(saved), editEntry || undefined);
+    const target = editEntry ? "details" : "passwords";
+    if (!saved && editorDirty) {
+      setPendingAction({ kind: "navigate", page: target, entry: editEntry || undefined });
+      return;
+    }
+    requestNavigation(target, Boolean(saved), editEntry || undefined);
   }
 
   async function confirmDiscard() {
