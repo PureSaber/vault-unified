@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from test_sync_preview import FakeBitwarden
+from helpers.fake_bitwarden import FakeBitwarden
 from vault_unified import integration_credentials as credentials
 from vault_unified.models import SecretEntry, Source
 from vault_unified.sync.preview import preview_store
