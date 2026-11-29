@@ -71,7 +71,18 @@ async function api(path) {
   assert(reply.ok, `Generated API request failed: ${path}`); return reply.json();
 }
 const native = action => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', helper, '-TargetProcessId', String(child.pid), '-Action', action], { windowsHide: true, encoding: 'utf8' }));
-const resume = () => page.getByRole('region', { name: 'Unfinished edits' }).getByRole('button', { name: 'Resume editing' }).click();
+async function resume(expectedNotes) {
+  const drafts = (await api('/personal/drafts')).items;
+  assert(drafts.length === 1, 'Acceptance must recover its exact single checkpoint');
+  const path = `/personal/drafts/${drafts[0].id}`;
+  const persisted = await api(path);
+  assert(persisted.draft.notes === expectedNotes, 'Encrypted checkpoint did not retain the expected latest notes');
+  const read = page.waitForResponse(response => response.url().endsWith(path) && response.request().method() === 'GET');
+  await page.getByRole('region', { name: 'Unfinished edits' }).getByRole('button', { name: 'Resume editing' }).click();
+  const response = await read;
+  assert(response.ok() && (await response.json()).draft.notes === expectedNotes, 'Renderer received a different recovery checkpoint');
+  await wait(async () => await page.getByLabel('Notes', { exact: true }).inputValue() === expectedNotes, 'Recovered notes did not initialize to the persisted checkpoint');
+}
 async function assertEncrypted() {
   const bytes = await readFile(join(directory, 'generated.vault'));
   assert(!bytes.includes(Buffer.from(master)) && !bytes.includes(Buffer.from(password)), 'Generated plaintext was present in the vault file');
@@ -122,7 +133,7 @@ try {
   assert(await page.getByRole('alertdialog').count() === 0, 'Manual locking requested draft deletion');
   await authenticate();
   await page.getByRole('region', { name: 'Unfinished edits' }).screenshot({ path: join(output, 'native-encrypted-draft-recovery.png') });
-  await resume();
+  await resume('Generated latest manual lock note');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated latest manual lock note', 'Manual lock lost the latest note');
   assert(await page.getByLabel('Password', { exact: true }).inputValue() === password, 'Manual lock lost the password');
   await page.getByRole('button', { name: 'More options', exact: true }).click();
@@ -134,7 +145,7 @@ try {
   native('close');
   await wait(() => child.exitCode !== null, 'Normal close did not finish after flushing'); browser = undefined;
   await wait(async () => { try { await fetch(stoppedAddress + '/browser/discovery'); return false; } catch { return true; } }, 'Bundled sidecar remained running after exit');
-  await start(); await authenticate(); await resume();
+  await start(); await authenticate(); await resume('Generated latest process exit note');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated latest process exit note', 'Process restart lost the exit checkpoint');
   await page.getByRole('button', { name: 'More options', exact: true }).click(); await page.getByText(/generated-native.txt/).waitFor();
   assert((await api('/entries')).length === 1 && JSON.stringify(await api(`/entries/${baselineId}?reveal=true`)) === baseline, 'Draft operations changed saved account data');
@@ -146,7 +157,7 @@ try {
   await page.getByText('Draft saved encrypted; resume after unlocking', { exact: true }).waitFor();
   await page.clock.fastForward(15 * 60 * 1000 + 1000);
   await page.getByLabel('Master password', { exact: true }).waitFor(); await page.clock.resume();
-  await authenticate(); await resume();
+  await authenticate(); await resume('Generated native idle note');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated native idle note', 'Idle lock lost the committed checkpoint');
   await discard();
   stage = 'system lock preempts pending exit';
@@ -178,7 +189,7 @@ try {
   native('session-unlock'); await authenticate(); release(); await acknowledged;
   await page.unroute('**/api/personal/drafts/*');
   await page.getByRole('button', { name: 'Lock now', exact: true }).waitFor();
-  await resume();
+  await resume('Generated committed checkpoint with pending acknowledgement');
   assert(child.exitCode === null, 'Late checkpoint acknowledgement exited the new session');
   assert(await page.getByLabel('Notes', { exact: true }).inputValue() === 'Generated committed checkpoint with pending acknowledgement', 'System lock damaged the committed checkpoint');
   await discard();
