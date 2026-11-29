@@ -18,8 +18,8 @@ file. Tags, TOTP keys, custom fields, attachments, connected-source identifiers 
 history are retained. Missing name/note columns do not erase the corresponding
 existing values. A supplied empty note explicitly replaces the existing note.
 
-Review the counts and any duplicate choices, check the confirmation box, then
-select **Confirm import**. The existing atomic import, pre-import backup, stale
+Review the counts and any duplicate choices, then select the **Import N, update M**
+button. The existing atomic import, pre-import backup, stale
 preview rejection and same-session undo apply. Cancel writes nothing. Imported
 passwords stay local until a separate sync operation is reviewed.
 

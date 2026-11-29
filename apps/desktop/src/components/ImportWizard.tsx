@@ -62,7 +62,6 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
   const [result, setResult] = useState<ImportApplyResult | null>(null);
   const [uncertainOutcome, setUncertainOutcome] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [reviewed, setReviewed] = useState(false);
   const [previewPage, setPreviewPage] = useState(0);
 
   useEffect(() => { onDirtyChange?.(Boolean(preview) || uncertainOutcome); onSavingChange?.(busy); });
@@ -80,7 +79,6 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
     setProblem("");
     setResult(null);
     setUncertainOutcome(false);
-    setReviewed(false);
     let plaintext = "";
     try {
       if (file.size > 10 * 1024 * 1024) throw new Error("Transfer file exceeds the 10 MiB limit");
@@ -116,7 +114,6 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
       setProblem(message);
       setPreview(null);
       setResolutions({});
-      setReviewed(false);
     } finally {
       plaintext = "";
       if (current === operation.current) {
@@ -157,13 +154,12 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
     } finally {
       setPreview(null);
       setResolutions({});
-      setReviewed(false);
       setBusy(false);
     }
   }
 
   async function applyPreview() {
-    if (!preview || !reviewed) return;
+    if (!preview) return;
     setBusy(true);
     activePreviewToken.current = null;
     try {
@@ -195,7 +191,6 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
       }
       setPreview(null);
       setResolutions({});
-      setReviewed(false);
     } finally {
       setBusy(false);
     }
@@ -258,7 +253,7 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
                   : (zh ? "在密码页面打开更多选项 → 导出密码，确认并保存 CSV 文件。" : "On the passwords page, open the options menu → Export passwords, then confirm and save the CSV file.")}</li>
                 <li>{zh ? "在下方选择原始文件，无需用 Excel 打开或修改。" : "Choose the original file below. There is no need to edit it in Excel."}</li>
               </ol>
-              <p className="field-hint">{zh ? "文件含有明文密码。导入并检查结果后，请删除导出的 CSV。导入不会删除浏览器里的密码。" : "The file contains plaintext passwords. Delete the exported CSV after checking the import. Importing does not delete passwords from your browser."}</p>
+              <p className="field-hint">{zh ? "导出的 CSV 含有明文密码。" : "The exported CSV contains plaintext passwords."}</p>
             </div>
           )}
           <p className="field-hint">{zh ? "先预览再保存；支持 Chrome / Edge CSV 和 Vault Unified 导出文件，每次最多 5,000 条、10 MiB。" : "Preview before saving. Supports Chrome / Edge CSV and Vault Unified exports, up to 5,000 records and 10 MiB per file."}</p>
@@ -380,13 +375,9 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
             <div>{zh ? "预览有效期至：" : "Preview expires: "}{preview.expires_at}</div>
           </details>
 
-          <label className="checkbox-field">
-            <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />
-            <span>{zh ? "我已查看新增、重复项和跳过原因" : "I reviewed additions, duplicates, and skip reasons"}</span>
-          </label>
           <div className="button-row">
-            <button className="primary" type="button" disabled={!reviewed || busy} onClick={applyPreview}>
-              {busy ? (zh ? "正在导入…" : "Importing…") : (zh ? "确认导入" : "Confirm import")}
+            <button className="primary" type="button" disabled={busy || selectedAdd + selectedUpdate === 0} onClick={applyPreview}>
+              {busy ? (zh ? "正在导入…" : "Importing…") : (zh ? `导入 ${selectedAdd} 条，更新 ${selectedUpdate} 条` : `Import ${selectedAdd}, update ${selectedUpdate}`)}
             </button>
             <button className="secondary" type="button" disabled={busy} onClick={cancelPreview}>
               {zh ? "取消导入" : "Cancel import"}
@@ -402,11 +393,6 @@ export default function ImportWizard({ initialSource = "auto", onDone, onDirtyCh
             {zh
               ? `新增 ${result.added} 条，更新 ${result.updated} 条，跳过 ${result.skipped} 条。`
               : `${result.added} added, ${result.updated} updated, ${result.skipped} skipped.`}
-          </p>
-          <p className="field-hint">
-            {zh
-              ? "导入结果只保存在这台设备；不会自动发送到已连接的服务。"
-              : "Imported changes stay on this device and are not sent to connected services automatically."}
           </p>
           {browserImport && <p className="field-hint">{zh ? "请检查导入的账号，确认后删除浏览器导出的明文 CSV 文件。浏览器里的原始密码仍然保留。" : "Check the imported accounts, then delete the plaintext CSV exported by your browser. Your original browser passwords are still there."}</p>}
           {result.receipt && !result.receipt.undone && (

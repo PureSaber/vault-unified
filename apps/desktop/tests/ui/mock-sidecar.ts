@@ -401,6 +401,12 @@ export class MockAuthenticatedSidecar {
       return;
     }
 
+    if (url.pathname === "/personal/drafts" && method === "GET") {
+      await this.respond(route, 200, { items: [] }); return;
+    }
+    if (url.pathname.startsWith("/personal/drafts/") && ["PUT", "DELETE"].includes(method)) {
+      await this.respond(route, 200, { saved: true, discarded: true }); return;
+    }
     if (method === "GET" && url.pathname === "/personal/format") {
       await this.respond(route, 200, { version: 2, current_version: 3 });
       return;

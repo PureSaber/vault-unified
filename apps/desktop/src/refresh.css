@@ -215,3 +215,6 @@ a { color: var(--color-link); }
 @media (max-width: 960px) {
   .entry-editor-card button, .main-passwords > .context-notice button { min-height: 40px; min-width: 40px; }
 }
+
+.editor-draft-recovery { flex-direction: column; align-items: stretch; max-height: 220px; overflow-y: auto; flex-shrink: 0; }
+.editor-draft-recovery .button-row { flex-wrap: wrap; }

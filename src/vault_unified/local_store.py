@@ -164,7 +164,7 @@ class LocalVault:
             self._metadata = candidate["metadata"]
             self._generation += 1
 
-    def _save_entries(self, entries: dict[str, SecretEntry]) -> None:
+    def _save_entries(self, entries: dict[str, SecretEntry], *, metadata: dict | None = None) -> None:
         from vault_unified.website_rules import require_website_payload
         require_website_payload(self, list(entries.values()))
         from vault_unified.template_data import require_template_payload
@@ -172,7 +172,11 @@ class LocalVault:
         from vault_unified.passkeys import require_payload as require_passkey_payload
         require_passkey_payload(self, list(entries.values()))
         payload = self._payload(entries)
+        if metadata is not None:
+            payload["metadata"] = copy.deepcopy(metadata)
         self._write_payload(payload)
+        if metadata is not None:
+            self._metadata = copy.deepcopy(metadata)
         self._generation += 1
 
     def _save(self) -> None:
@@ -203,6 +207,7 @@ class LocalVault:
         *,
         create: bool,
         expected_updated_at: str | None = None,
+        completed_draft_id: str | None = None,
     ) -> SecretEntry:
         """Persist a prepared entry without exposing partial in-memory state."""
 
@@ -221,7 +226,11 @@ class LocalVault:
 
             staged = copy.deepcopy(self._entries)
             staged[candidate.id] = copy.deepcopy(candidate)
-            self._save_entries(staged)
+            from vault_unified.editor_drafts import NAMESPACE, without
+            if completed_draft_id and completed_draft_id in self._metadata.get(NAMESPACE, {}).get("items", {}):
+                self._save_entries(staged, metadata=without(self._metadata, completed_draft_id))
+            else:
+                self._save_entries(staged)
             self._entries = staged
             return self._entries[candidate.id]
 

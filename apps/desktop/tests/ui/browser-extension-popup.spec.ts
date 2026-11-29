@@ -353,23 +353,17 @@ test("opens a separate window bound to the selected tab without credentials in i
   expect((await mock(page)).calls.openedWindows).toEqual(["chrome-extension://generated/popup.html?tab=7&lang=en"]);
 });
 
-test("reads an account only on request and saves after preview and explicit confirmation", async ({ page }) => {
+test("new account saves on one explicit action without a verification checkbox", async ({ page }) => {
   await loadPopup(page, { initialState: pairedState() });
   expect((await mock(page)).calls.injections).toBe(0);
   await page.getByRole("button", { name: "Read login from this page" }).click();
   await expect(page.locator("#save-password")).toHaveValue(testData.entryPassword);
-  await page.getByRole("button", { name: "Review saving" }).click();
-  await expect(page.locator("#save-preview")).toBeVisible();
-  expect((await mock(page)).calls.saves).toBe(0);
-  await page.getByRole("button", { name: "Confirm save", exact: true }).click();
-  await expect(page.locator("#status")).toHaveText("Confirm that the website accepts this password before saving.");
-  expect((await mock(page)).calls.saves).toBe(0);
-  await page.locator("#confirmed").check();
-  await page.getByRole("button", { name: "Confirm save", exact: true }).click();
+  await page.getByRole("button", { name: "Save account", exact: true }).click();
   await expect(page.locator("#status")).toHaveText("Account saved to the local vault.");
   await expect(page.locator("#save-password")).toHaveValue("");
   const state = await mock(page);
   expect(state.calls.saves).toBe(1);
+  expect(state.calls.previews).toBe(1);
   expect(JSON.stringify(state.session).includes(testData.entryPassword)).toBe(false);
   expect(state.calls.local + state.calls.sync).toBe(0);
 });
@@ -378,7 +372,6 @@ test("cancel clears the draft without sending a save", async ({ page }) => {
   await loadPopup(page, { initialState: pairedState() });
   await page.getByRole("button", { name: "Add manually" }).click();
   await page.locator("#save-password").fill(testData.entryPassword);
-  await page.getByRole("button", { name: "Review saving" }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.locator("#save-password")).toHaveValue("");
   await expect(page.locator("#save-form")).toBeHidden();
@@ -402,8 +395,7 @@ test("stale update returns to editing without claiming success", async ({ page }
     matches: [{ id: "generated-entry", title: "Account", username: "generated-user" }] });
   await page.getByRole("button", { name: "Update Account generated-user" }).click();
   await page.locator("#save-password").fill(testData.entryPassword);
-  await page.getByRole("button", { name: "Review saving" }).click();
-  await page.locator("#confirmed").check();
+  await page.getByRole("button", { name: "Save account", exact: true }).click();
   await page.getByRole("button", { name: "Confirm save", exact: true }).click();
   await expect(page.locator("#draft-fields")).toBeVisible();
   await expect(page.locator("#status")).toHaveText("The account or vault changed. Review saving again.");
@@ -420,16 +412,16 @@ test("page navigation prevents filling or saving the previous site's account", a
 });
 
 test("Chinese save flow is accessible and keyboard reachable", async ({ page }, testInfo) => {
-  await loadPopup(page, { initialState: pairedState() });
+  await loadPopup(page, { initialState: pairedState(), matches: [{ id: "generated-entry", title: "Generated account", username: "generated-user" }] });
   await page.addStyleTag({ content: popupCss });
   await page.locator("#language").selectOption("zh");
-  await page.getByRole("button", { name: "手动添加", exact: true }).click();
+  await page.getByRole("button", { name: /更新 Generated account/ }).click();
   await expect(page.locator("#save-heading")).toHaveText("保存账号");
   await page.locator("#save-password").fill(testData.entryPassword);
   await page.locator("#review").focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#save-preview")).toBeVisible();
-  await expect(page.locator("#confirmed")).toBeFocused();
+  await expect(page.locator("#confirm-save")).toBeFocused();
   const accessibility = await new AxeBuilder({ page }).analyze();
   expect(accessibility.violations).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath("browser-save-zh.png"),

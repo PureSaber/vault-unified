@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 
-from vault_unified.api.routes import auth, backups, browser, entries, integrations, personal, sync, transfer, organization, security, personal_sync, passkeys, sharing
+from vault_unified.api.routes import drafts, auth, backups, browser, entries, integrations, personal, sync, transfer, organization, security, personal_sync, passkeys, sharing
 from vault_unified.env import load_env
 from vault_unified import browser_discovery
 
@@ -88,6 +88,7 @@ def create_app(
     app.include_router(entries.router, prefix="/api")
     app.include_router(integrations.router, prefix="/api")
     app.include_router(personal.router, prefix="/api")
+    app.include_router(drafts.router, prefix="/api")
     app.include_router(organization.router, prefix="/api")
     app.include_router(security.router, prefix="/api")
     app.include_router(personal_sync.router, prefix="/api")
@@ -106,6 +107,8 @@ def create_app(
             return JSONResponse({"detail": "Invalid synchronization request"}, status_code=422)
         if request.url.path.startswith("/api/auth/recover"):
             return JSONResponse({"detail": "Invalid recovery request"}, status_code=422)
+        if request.url.path.startswith("/api/personal/drafts"):
+            return JSONResponse({"detail": "Invalid editor draft request"}, status_code=422)
         if request.url.path.startswith("/api/security/"):
             return JSONResponse({"detail": "Invalid security check request"}, status_code=422)
         if request.url.path.startswith("/api/auth/hello"):

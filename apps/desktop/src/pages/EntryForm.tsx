@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Attachment, type Entry, type TemplateData, type WebsiteRules } from "../api/client";
 import CredentialTemplateFields from "../components/CredentialTemplateFields";
 import TotpEditor from "../components/TotpEditor";
@@ -12,7 +12,11 @@ import { useI18n } from "../i18n";
 import AutoTypeButton from "../components/AutoTypeButton";
 import { useTaskLifetime } from "../components/useTaskLifetime";
 
+import { useEncryptedDraft, type DraftActions } from "../components/useEncryptedDraft";
+
 interface Props {
+  recovery?: RecoveredEdit | null;
+  onDraftActions?: (actions: DraftActions | null) => void;
   entry?: Entry | null;
   onDone: (saved?: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -38,6 +42,15 @@ type Draft = {
   pendingAttachments: PendingAttachment[];
   restoreHistoryId: string | null;
 };
+
+type EncodedDraft = Omit<Draft, "pendingAttachments"> & { pendingAttachments: Array<{ clientId: string; filename: string; type: string; data: string }> };
+export type RecoveredEdit = { id: string; entry: Entry | null; draft: EncodedDraft; original: EncodedDraft };
+async function encodeDraft(draft: Draft): Promise<EncodedDraft> {
+  return { ...draft, pendingAttachments: await Promise.all(draft.pendingAttachments.map(async ({ clientId, file }) => ({ clientId, filename: file.name, type: file.type, data: await fileToBase64(file) }))) };
+}
+function decodeDraft(draft: EncodedDraft): Draft {
+  return { ...draft, pendingAttachments: draft.pendingAttachments.map(item => ({ clientId: item.clientId, file: new File([Uint8Array.from(atob(item.data), char => char.charCodeAt(0))], item.filename, { type: item.type }) })) };
+}
 
 const SUPPORTED_NEW_TYPES: EntryType[] = ["login", "secure_note", "recovery_code", "software_license", "api_credential"];
 
@@ -266,7 +279,7 @@ function interpolate(template: string, values: Record<string, string | number>) 
   );
 }
 
-export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange }: Props) {
+export default function EntryForm({ entry, recovery, onDraftActions, onDone, onDirtyChange, onSavingChange }: Props) {
   const alive = useTaskLifetime();
   const { t, locale } = useI18n();
   const text = copy[locale];
@@ -298,12 +311,17 @@ export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange
   const [advancedError, setAdvancedError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const transactionId = useRef(clientId());
+  const transactionId = useRef(recovery?.id || clientId());
+  const draftActions = useRef<DraftActions | null>(null);
+  const publishActions = useCallback((actions: DraftActions | null) => { draftActions.current = actions; onDraftActions?.(actions); }, [onDraftActions]);
 
   const dirty = fingerprint(draft) !== fingerprint(original);
   const isSecureNote = draft.entryType === "secure_note";
   const isTemplate = ["recovery_code", "software_license", "api_credential"].includes(draft.entryType);
   const isCompatibility = !SUPPORTED_NEW_TYPES.includes(draft.entryType);
+
+  const snapshot = useCallback(async () => ({ draft: await encodeDraft(draft), original: await encodeDraft(original), entry: entry || null }), [draft, original, entry]);
+  const draftStatus = useEncryptedDraft(transactionId.current, personalReady && !loading && !loadFailed && !saving, dirty, snapshot, publishActions);
 
   useEffect(() => { void api.payloadFormat().then(format => setPersonalReady(format.version >= 3)).catch(() => {}); }, []);
 
@@ -321,7 +339,7 @@ export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange
   }, [onDirtyChange, onSavingChange]);
 
   useEffect(() => {
-    transactionId.current = clientId();
+    transactionId.current = recovery?.id || clientId();
     setLoadedFor(null);
     setLoadFailed(false);
     setError("");
@@ -330,6 +348,16 @@ export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange
     setShowGeneratorOptions(false);
     setTagInput("");
     setAdvancedError("");
+    if (recovery) {
+      try {
+        setDraft(decodeDraft(recovery.draft));
+        setOriginal(decodeDraft(recovery.original));
+        setLoadedFor(entry || null);
+        setHistory([]);
+      } catch { setLoadFailed(true); setError(locale === "zh" ? "无法读取草稿" : "Could not read the draft"); }
+      setLoading(false);
+      return;
+    }
     if (!entry) {
       const blank = emptyDraft();
       setOriginal(blank);
@@ -363,7 +391,7 @@ export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange
     return () => {
       cancelled = true;
     };
-  }, [entry, showToast, loadAttempt]);
+  }, [entry, recovery, showToast, loadAttempt]);
 
   const advancedSummary = useMemo(() => {
     const summary: string[] = [];
@@ -445,6 +473,7 @@ export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange
     setError("");
     setSaving(true);
     try {
+      await draftActions.current?.stop();
       const addAttachments = await Promise.all(
         draft.pendingAttachments.map(async ({ file }) => ({
           filename: file.name,
@@ -480,6 +509,7 @@ export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange
       showToast(entry ? t("form.updated") : t("form.added"));
       onDone(true);
     } catch (saveError) {
+      draftActions.current?.resume();
       if (!alive.current) return;
       let message = String(saveError).replace(/^Error:\s*/, "");
       if (/website rules|HTTP or HTTPS website|twenty websites|Base domain matching/i.test(message)) {
@@ -534,6 +564,10 @@ export default function EntryForm({ entry, onDone, onDirtyChange, onSavingChange
       {showGenerationHistory && <GenerationHistory onClose={() => setShowGenerationHistory(false)} onUse={password => patchDraft({ password })} />}
       <h2>{heading()}</h2>
       <form onSubmit={handleSave} aria-busy={saving || draftBusy}>
+        {dirty && personalReady && <p role="status" className="field-hint">{draftStatus === "saved"
+          ? (locale === "zh" ? "草稿已加密保存，解锁后可继续编辑" : "Draft saved encrypted; resume after unlocking")
+          : draftStatus === "error" ? (locale === "zh" ? "草稿未能保存，请继续编辑后重试或保存条目" : "Draft could not be saved. Edit again to retry, or save the entry")
+          : (locale === "zh" ? "正在保存加密草稿…" : "Saving encrypted draft…")}</p>}
         <fieldset className="form-controls" disabled={saving}>
         {!isEdit && (
           <div className="field">

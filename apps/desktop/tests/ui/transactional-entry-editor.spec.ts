@@ -204,7 +204,7 @@ test("navigation is blocked during save and a double click commits only once", a
   expect(sidecar.persistedEntries).toHaveLength(1);
 });
 
-test("automatic lock warns, clears the in-memory draft, and writes nothing", async ({ page }) => {
+test("automatic lock warns and clears plaintext without committing an account", async ({ page }) => {
   const sidecar = new MockAuthenticatedSidecar(2);
   await sidecar.install(page);
   await createVault(page);
@@ -212,7 +212,7 @@ test("automatic lock warns, clears the in-memory draft, and writes nothing", asy
   await page.getByLabel("Website or app name", { exact: true }).fill("Generated auto-lock draft");
   await page.getByLabel("Password", { exact: true }).fill(testData.entryPassword);
 
-  await expect(page.getByRole("alert").filter({ hasText: "app will lock and clear it" })).toBeVisible({ timeout: 2_000 });
+  await expect(page.getByRole("alert").filter({ hasText: "Locking in" })).toBeVisible({ timeout: 2_000 });
   await expect(page.getByRole("button", { name: "Unlock", exact: true })).toBeVisible({ timeout: 4_000 });
   expect(sidecar.writes).toEqual({ create: 0, update: 0, delete: 0 });
   const storage = await page.evaluate(() => JSON.stringify({ local: localStorage, session: sessionStorage }));

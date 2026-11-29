@@ -48,9 +48,8 @@ test("Chrome import uses real preview, cancel, duplicate detection, apply, and u
     await expect(page.getByText("Generated browser account", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Import from browser", exact: true }).click();
     await upload();
-    await expect(page.getByRole("button", { name: "Confirm import" })).toBeDisabled();
-    await page.getByLabel("I reviewed additions, duplicates, and skip reasons").check();
-    await page.getByRole("button", { name: "Confirm import" }).click();
+    await expect(page.getByRole("button", { name: /^Import \d+, update \d+$/ })).toBeEnabled();
+    await page.getByRole("button", { name: /^Import \d+, update \d+$/ }).click();
     await expect(page.getByText("1 added, 0 updated, 2 skipped.", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Undo this import" }).click();
     await expect(page.getByText("This import has been undone.", { exact: true })).toBeVisible();
@@ -59,8 +58,7 @@ test("Chrome import uses real preview, cancel, duplicate detection, apply, and u
     // Commit once more and verify the record survives locking and reopening.
     await page.getByRole("button", { name: "Import from browser", exact: true }).click();
     await upload();
-    await page.getByLabel("I reviewed additions, duplicates, and skip reasons").check();
-    await page.getByRole("button", { name: "Confirm import" }).click();
+    await page.getByRole("button", { name: /^Import \d+, update \d+$/ }).click();
     await page.getByRole("button", { name: "Done", exact: true }).click();
     await expect(page.getByText("Generated browser account", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Lock now", exact: true }).click();

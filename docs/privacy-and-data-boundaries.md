@@ -5,10 +5,12 @@ Vault Unified is a local-first password manager. This document describes where d
 ## Default local behavior
 
 - The desktop vault is encrypted on the user's device. A packaged Windows install normally stores it below `%LOCALAPPDATA%\VaultUnified`.
-- Vault passwords, notes, custom secret fields, TOTP keys, recovery codes, attachment contents, generated-password history and Passkey private keys are encrypted vault content.
+- Vault passwords, notes, custom secret fields, TOTP keys, recovery codes, attachment contents, generated-password history, incomplete personal-editor drafts and Passkey private keys are encrypted vault content.
 - The desktop's bearer session token and per-launch bootstrap secret remain in renderer/process memory. Lock, reload, or exit invalidates them; they are not written to `localStorage` or `sessionStorage`.
 - Secrets for optional external-service connections are stored through Windows Credential Manager. Non-secret connection configuration may be stored under the application's local configuration directory.
 - The project does not include a telemetry, analytics, crash-upload, or user-tracking SDK. A future change to that boundary requires a separate public design and privacy review; it is outside the v1.3 feature freeze.
+
+Personal-editor drafts stay in the encrypted vault and are excluded from account exports and computer synchronization. Encrypted backups retain them. Explicit discard removes the active checkpoint; older encrypted backups may still contain it. Draft checkpoints use the existing vault writer and do not store plaintext or session credentials in browser storage.
 
 ## Optional network boundaries
 

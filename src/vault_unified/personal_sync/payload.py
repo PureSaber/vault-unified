@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 
 from vault_unified.models import SecretEntry, SyncStatus
+from vault_unified.editor_drafts import NAMESPACE as DRAFT_NAMESPACE
 from vault_unified.organization import prepare_action, organization_for
 from vault_unified.personal_sync.codec import ProtocolError, STATE_NAMESPACE
 from vault_unified.generation_history import NAMESPACE as GENERATED_NAMESPACE, retained
@@ -17,7 +18,7 @@ def project(payload: dict) -> dict:
     objects = {"entry/" + key: {field: copy.deepcopy(value) for field, value in entry.items() if field not in LOCAL_FIELDS}
                for key, entry in payload["entries"].items() if entry.get("sync_status") != "deleted_pending"}
     objects.update({"metadata/" + key: {"data": copy.deepcopy(value)}
-                    for key, value in payload.get("metadata", {}).items() if key != STATE_NAMESPACE})
+                    for key, value in payload.get("metadata", {}).items() if key not in {STATE_NAMESPACE, DRAFT_NAMESPACE}})
     return objects
 
 
@@ -37,7 +38,7 @@ def materialize(payload: dict, objects: dict, state: dict) -> dict:
     for object_id, value in objects.items():
         kind, key = object_id.split("/", 1)
         if kind == "metadata":
-            if key == STATE_NAMESPACE or set(value) != {"data"}:
+            if key in {STATE_NAMESPACE, DRAFT_NAMESPACE} or set(value) != {"data"}:
                 raise ProtocolError("Invalid synchronized vault metadata")
             if key == GENERATED_NAMESPACE:
                 retained(value["data"])
@@ -73,6 +74,8 @@ def materialize(payload: dict, objects: dict, state: dict) -> dict:
         else:
             raise ProtocolError("Unsupported synchronized object")
     candidate["metadata"] = {**metadata, STATE_NAMESPACE: copy.deepcopy(state)}
+    if DRAFT_NAMESPACE in payload.get("metadata", {}):
+        candidate["metadata"][DRAFT_NAMESPACE] = copy.deepcopy(payload["metadata"][DRAFT_NAMESPACE])
     if project(candidate) != objects:
         raise ProtocolError("Synchronized data could not be preserved exactly")
     return candidate

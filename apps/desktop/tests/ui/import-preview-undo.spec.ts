@@ -98,9 +98,8 @@ test("previews duplicates without secrets, cancels with zero writes, applies onc
   });
   const resolution = page.getByLabel("What to do");
   await resolution.selectOption({ label: `Update existing: ${existingTitle}` });
-  const apply = page.getByRole("button", { name: "Confirm import" });
-  await expect(apply).toBeDisabled();
-  await page.getByLabel("I reviewed additions, duplicates, and skip reasons").check();
+  const apply = page.getByRole("button", { name: /^Import \d+, update \d+$/ });
+  await expect(apply).toBeEnabled();
   await apply.dblclick();
 
   await expect(page.getByRole("heading", { name: "Import result" })).toBeVisible();
