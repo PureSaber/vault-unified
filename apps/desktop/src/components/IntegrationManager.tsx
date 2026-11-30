@@ -47,6 +47,7 @@ const copy = {
     confirmChanges: "确认导入",
     reviewDeletes: "我已查看这些删除操作",
     stale: "变更已更新，请核对后再次确认。",
+    importIncomplete: "连接已启用，但部分账号未导入。请检查结果并重新预览。",
     previewSummary: "只读预览",
     noChanges: "没有需要导入的条目。",
     technical: "连接高级设置",
@@ -93,6 +94,7 @@ const copy = {
     confirmChanges: "Confirm import",
     reviewDeletes: "I reviewed these deletion operations",
     stale: "The changes were refreshed. Review them before confirming again.",
+    importIncomplete: "The connection is enabled, but some accounts were not imported. Check the results and preview again.",
     previewSummary: "Read-only preview",
     noChanges: "No entries need to be imported.",
     technical: "Connection advanced settings",
@@ -251,6 +253,9 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange, onSy
         const outcome = await api.executeSync(preview!.preview_token, true) as SyncResultData;
         if (!alive.current) return;
         setResult(outcome);
+        if (outcome.errors?.length || outcome.operations?.some(operation => operation.status === "failed" || operation.status === "pending_verification")) {
+          setError(text.importIncomplete);
+        }
         onSyncDone?.();
       } else {
         const nextEnabled = Array.from(new Set([...enabledSources(savedPrefs, items), source]));
@@ -265,8 +270,20 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange, onSy
       if (!alive.current) return;
       setPreview(null);
       const message = String(enableError).replace(/^Error:\s*/, "");
-      setError(message);
-      if (importChanges && /preview|state changed|became unavailable/i.test(message)) {
+      // An unexpected error can happen after the server has enabled the source.
+      // Read back the persisted preference instead of leaving the status stale.
+      let connectionEnabled = false;
+      if (importChanges) {
+        try {
+          const current = await api.getPrefs();
+          if (!alive.current) return;
+          setPrefs(current); setSavedPrefs(current);
+          connectionEnabled = enabledSources(current, items).includes(source);
+        } catch { /* Preserve the original failure and allow a later refresh. */ }
+      }
+      const stalePreview = /preview|state changed|became unavailable/i.test(message);
+      setError(connectionEnabled && !stalePreview ? `${text.importIncomplete} ${message}` : message);
+      if (importChanges && stalePreview) {
         try {
           const fresh = await api.previewSync(true, false, [source]);
           if (alive.current) { setPreview(fresh); setDeletionsReviewed(false); setError(text.stale); }
