@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 
-export type DraftActions = { stop: () => Promise<void>; flush: () => Promise<void>; resume: () => void; discard: () => Promise<void> };
+export type DraftActions = { stop: () => Promise<void>; flush: () => Promise<boolean>; canPreserve: () => boolean | null; resume: () => void; discard: () => Promise<void> };
 
 /** Serialize writes so slow attachment encoding cannot replace a newer edit. */
-export function useEncryptedDraft(id: string, enabled: boolean, dirty: boolean, snapshot: () => Promise<unknown>, onActions?: (actions: DraftActions | null) => void) {
+export function useEncryptedDraft(id: string, enabled: boolean | null, dirty: boolean, snapshot: () => Promise<unknown>, onActions?: (actions: DraftActions | null) => void) {
   const [status, setStatus] = useState<"saving" | "saved" | "error" | "">("");
   const [attempt, setAttempt] = useState(0);
   const active = useRef(true);
@@ -26,9 +26,9 @@ export function useEncryptedDraft(id: string, enabled: boolean, dirty: boolean, 
       await stop();
       if (!active.current) throw new Error("The editor was locked");
       if (!state.current.enabled) {
-        if (!state.current.dirty) return;
+        if (!state.current.dirty) return true;
         // The format probe may still be loading when the user immediately locks.
-        if ((await api.payloadFormat()).version < 3) throw new Error("Encrypted drafts are unavailable; save the entry first");
+        if ((await api.payloadFormat()).version < 3) return false;
         if (!active.current) throw new Error("The editor was locked");
       }
       const stamp = revision.current;
@@ -43,9 +43,10 @@ export function useEncryptedDraft(id: string, enabled: boolean, dirty: boolean, 
         }
         if (!active.current || stamp !== revision.current) throw new Error("The editor was locked");
         setStatus("saved");
+        return true;
       } catch (error) { if (active.current) setStatus("error"); throw error; }
     };
-    onActions?.({ stop, flush, resume, discard: async () => {
+    onActions?.({ stop, flush, resume, canPreserve: () => state.current.enabled, discard: async () => {
       await stop();
       try { await api.deleteEditorDraft(id); }
       catch (error) { resume(); throw error; }
