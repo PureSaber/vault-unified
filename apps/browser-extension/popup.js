@@ -18,7 +18,7 @@ const messages = {
   versionMismatch: ["桌面与扩展版本不一致，请更新同一安装套件中的两个组件后重试。", "Desktop and extension versions differ. Update both from the same release kit and retry."],
   fillOtp: ["填入验证码", "Fill verification code"],
   otpFilled: ["已填入验证码。", "Verification code filled."],
-  otpAmbiguous: ["未找到唯一的验证码输入框，可从桌面端复制后粘贴。", "No single verification-code field was found. Copy the code from the desktop."],
+  otpAmbiguous: ["请点击验证码输入框，再重新填充。", "Click the verification-code field, then fill again."],
   otpExpired: ["验证码已过期，请重新填充。", "The verification code expired. Fill again."],
   language: ["语言", "Language"], address: ["本机地址", "Local address"],
   code: ["一次性配对码", "One-time pairing code"], pair: ["配对此浏览器", "Pair this browser"],
@@ -53,12 +53,16 @@ const messages = {
   pageChanged: ["页面已改变，请重新打开扩展后操作。", "The page changed. Reopen the extension before continuing."],
   filled: ["已填入登录表单。", "Filled the visible login form."],
   newFilled: ["已填入新密码字段。请保存账号并完成网站操作。", "Filled new-password fields. Save the account and complete the website action."],
-  ambiguous: ["存在多个密码字段或登录表单，请手动填写账号信息。", "Multiple password fields or login forms were found. Nothing was filled."],
+  chooseTarget: ["找到多个登录框，请选择填充位置。", "Multiple login fields found. Choose where to fill."],
+  chooseOtpTarget: ["找到多个验证码输入框，请选择填充位置。", "Multiple verification-code fields found. Choose where to fill."],
+  targetChanged: ["输入框已改变，请重新填充。", "The field changed. Fill again."],
+  passwordMismatch: ["新密码与确认密码不一致，请修改后重试。", "New passwords do not match. Correct them and try again."],
+  otpTooShort: ["请点击完整验证码输入框，再重新填充。", "Click a field that accepts the full verification code, then fill again."],
   newFlow: ["这是注册或改密页面。请在保存账号中填写新密码。", "This looks like a password creation or change form. Nothing was filled."],
-  iframe: ["暂不支持内嵌框架中的表单，可手动添加账号。", "The login form may be inside an iframe, which this version does not fill."],
-  shadow: ["暂不支持此页面的嵌套表单，可手动添加账号。", "The login form may use Shadow DOM, which this version does not fill."],
+  iframe: ["请在内嵌登录框中使用输入框账号选择。", "Use the account picker inside the embedded login field."],
+  shadow: ["请在登录输入框中使用账号选择。", "Use the account picker inside the login field."],
   empty: ["没有可用的密码，请先填写。", "The selected entry has no password to fill."],
-  noField: ["未找到可用的密码字段，可手动添加账号。", "No supported visible password field was found. Nothing was filled."],
+  noField: ["请打开登录表单，再重新填充。", "Open the login form, then fill again."],
   captured: ["已读取页面内容，请核对并保存账号。", "Read the page. Check and save the account."],
   generated: ["新密码已生成，尚未保存。", "Password generated; not saved yet."],
   generatedRecoverable: ["新密码已加入桌面生成历史；确认保存后才会更新账号。", "Password kept in desktop generation history; confirm Save to update the account."],
@@ -91,6 +95,7 @@ const messages = {
 const t = (key) => messages[key][language === "zh" ? 0 : 1];
 
 function setStatus(key, error = false) {
+  el("fill-targets").replaceChildren();
   el("status").textContent = t(key);
   el("status").dataset.key = key;
   el("status").className = error ? "error" : "";
@@ -114,6 +119,7 @@ async function request(path, options = {}, connection = false) {
   return body;
 }
 function clearDraft() {
+  el("fill-targets").replaceChildren();
   preview = null;
   reviewedDraft = null;
   el("save-form").reset();
@@ -185,28 +191,39 @@ async function inject(func, values) {
   const tab = await samePage();
   const result = await chrome.scripting.executeScript({
     target: { tabId: tab.id }, func,
-    args: [{ ...values, pageOrigin: new URL(tab.url).origin }],
+    args: [{ ...values, language, pageOrigin: new URL(tab.url).origin }],
   });
   return result[0]?.result || { reason: "no-password-field" };
 }
-function outcome(result) {
+function outcome(result, retry) {
+  if (result.reason === "choose-target") {
+    setStatus(result.targets.some(target => target.otp) ? "chooseOtpTarget" : "chooseTarget");
+    for (const target of result.targets) {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "match"; button.textContent = target.label;
+      button.addEventListener("click", () => void action(() => retry(target.id)));
+      el("fill-targets").append(button);
+    }
+    el("fill-targets").querySelector("button")?.focus();
+    return;
+  }
   if (result.reason?.startsWith("otp-")) {
-    setStatus({ "otp-filled": "otpFilled", "otp-expired": "otpExpired" }[result.reason] || "otpAmbiguous", result.reason !== "otp-filled");
+    setStatus({ "otp-filled": "otpFilled", "otp-expired": "otpExpired", "otp-target-too-short": "otpTooShort" }[result.reason] || "otpAmbiguous", result.reason !== "otp-filled");
     return;
   }
   const keys = { filled: "filled", "new-filled": "newFilled", "page-changed": "pageChanged",
-    "ambiguous-password-fields": "ambiguous", "new-password-flow": "newFlow",
+    "target-changed": "targetChanged", "password-mismatch": "passwordMismatch", "new-password-flow": "newFlow",
     iframe: "iframe", "shadow-dom": "shadow", "empty-password": "empty" };
   setStatus(keys[result.reason] || "noField", !["filled", "new-filled"].includes(result.reason));
 }
-async function fillMatch(entry) {
+async function fillMatch(entry, targetId) {
   const stamp = epoch;
   await samePage();
   const values = await request("/fill", { body: JSON.stringify({ entry_id: entry.id, url: new URL(currentTab.url).origin }) });
   if (stamp !== epoch) return;
-  outcome(await inject(vaultUnifiedFillInputs, values));
+  outcome(await inject(vaultUnifiedFillInputs, { ...values, targetId }), id => fillMatch(entry, id));
 }
-async function fillOtp(entry) {
+async function fillOtp(entry, targetId) {
   const stamp = epoch;
   await samePage();
   const started = Date.now();
@@ -214,7 +231,7 @@ async function fillOtp(entry) {
   if (stamp !== epoch) return;
   const validForMs = value.remaining_seconds * 1000 - (Date.now() - started);
   if (validForMs <= 0) { setStatus("otpExpired", true); return; }
-  outcome(await inject(vaultUnifiedFillInputs, { otp: value.code, expiresAt: Date.now() + validForMs }));
+  outcome(await inject(vaultUnifiedFillInputs, { otp: value.code, expiresAt: Date.now() + validForMs, targetId }), id => fillOtp(entry, id));
 }
 function renderMatches() {
   el("matches").replaceChildren();
@@ -431,16 +448,17 @@ el("keep-open").addEventListener("click", () => void action(async () => {
   window.close();
 }));
 el("add").addEventListener("click", () => openDraft());
-el("capture").addEventListener("click", () => void action(async () => {
+async function capturePage(targetId) {
   await request("/status", { body: "{}" });
-  const result = await inject(vaultUnifiedFillInputs, { capture: true });
-  if (result.reason !== "captured") { outcome(result); return; }
+  const result = await inject(vaultUnifiedFillInputs, { capture: true, targetId });
+  if (result.reason !== "captured") { outcome(result, capturePage); return; }
   const existing = matches.filter((entry) => entry.username === result.username);
   openDraft(existing.length === 1 ? existing[0] : null);
   el("save-username").value = result.username;
   el("save-password").value = result.password;
   setStatus("captured");
-}));
+}
+el("capture").addEventListener("click", () => void action(() => capturePage()));
 el("save-target").addEventListener("change", () => {
   const entry = matches.find((item) => item.id === el("save-target").value);
   el("save-title").value = entry?.title || new URL(currentTab.url).hostname;
@@ -459,10 +477,11 @@ el("reveal").addEventListener("click", () => {
   el("reveal").textContent = t(show ? "hide" : "show");
   el("reveal").setAttribute("aria-pressed", String(show));
 });
-el("fill-new").addEventListener("click", () => void action(async () => {
+async function fillNew(targetId) {
   await request("/status", { body: "{}" });
-  outcome(await inject(vaultUnifiedFillInputs, { ...draft(), newPassword: true }));
-}));
+  outcome(await inject(vaultUnifiedFillInputs, { ...draft(), newPassword: true, targetId }), fillNew);
+}
+el("fill-new").addEventListener("click", () => void action(() => fillNew()));
 el("save-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void action(async () => {

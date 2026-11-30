@@ -41,6 +41,9 @@ async function loadPopup(
     matchesError?: string;
     matchesStatus?: number;
     injectedReason?: string;
+    injectedTargets?: Array<{ id: string; label: string }>;
+    tabUrl?: string;
+    liveFill?: boolean;
     resumeLocked?: boolean;
     saveConflict?: boolean;
     // Worker replies for the connect flow: start, then each state poll in turn.
@@ -91,7 +94,7 @@ async function loadPopup(
     };
     const connectReplies = [...(config.connect || [])];
     const connectMessages: string[] = [];
-    const mockState = { session, calls, locked: false, tabUrl: "https://example.invalid/login", connectMessages };
+    const mockState = { session, calls, locked: false, tabUrl: config.tabUrl || "https://example.invalid/login", connectMessages };
     Object.defineProperty(window, "chrome", {
       configurable: true,
       value: {
@@ -109,8 +112,10 @@ async function loadPopup(
         windows: { create: async ({ url }: { url: string }) => { calls.openedWindows.push(url); } },
         tabs: { query: async () => [{ id: 7, url: mockState.tabUrl }] },
         scripting: {
-          executeScript: async ({ args }: { args: Array<{ capture?: boolean }> }) => {
+          executeScript: async ({ args }: { args: Array<{ capture?: boolean; targetId?: string }> }) => {
             calls.injections += 1;
+            if (config.liveFill) return [{ result: await (window as any).liveFill(args[0]) }];
+            if (config.injectedTargets && !args[0]?.targetId) return [{ result: { reason: "choose-target", targets: config.injectedTargets } }];
             return [{ result: args[0]?.capture
               ? { reason: "captured", username: "generated-user", password: config.entryPassword }
               : { username: config.injectedReason === "filled", password: config.injectedReason === "filled",
@@ -266,15 +271,21 @@ test("device storage failure clears account UI and keeps a retry path", async ({
   await expect(page.locator("#status")).toContainText("Windows Credential Manager");
 });
 
-test("shows an explicit warning instead of success for an ambiguous page", async ({ page }) => {
+test("offers one-click locations for an ambiguous page", async ({ page }) => {
   await loadPopup(page, {
     initialState: { sidecarUrl: "http://127.0.0.1:43129", browserToken: testData.bearerToken },
     matches: [{ id: "generated-entry", title: "Generated account", username: "generated-user" }],
-    injectedReason: "ambiguous-password-fields",
+    injectedTargets: [{ id: "generated-first", label: "1. Customer login" }, { id: "generated-second", label: "2. Staff login" }],
   });
   await page.locator("button.match").click();
-  await expect(page.getByText("Multiple password fields or login forms were found. Nothing was filled.")).toBeVisible();
-  await expect(page.locator("#status")).toHaveClass("error");
+  await expect(page.locator("#status")).toHaveText("Multiple login fields found. Choose where to fill.");
+  await page.getByRole("button", { name: "2. Staff login", exact: true }).click();
+  await expect(page.locator("#status")).toHaveText("Filled the visible login form.");
+  await expect(page.locator("#fill-targets button")).toHaveCount(0);
+  await page.locator("#matches button.match").click();
+  await expect(page.locator("#fill-targets button")).toHaveCount(2);
+  await page.locator("#matches button.update").click();
+  await expect(page.locator("#fill-targets button")).toHaveCount(0);
 });
 
 async function runFill(page: Page, html: string) {
@@ -294,19 +305,19 @@ test("fills one unambiguous login form", async ({ page }) => {
   await expect(page.locator("#password")).toHaveValue(testData.entryPassword);
 });
 
-test("refuses multi-form and change-password pages without changing any field", async ({ page }) => {
+test("offers multiple forms and fills only the current password on change-password pages", async ({ page }) => {
   const multi = await runFill(page, `
     <form><input id="user-a"><input id="password-a" type="password"></form>
     <form><input id="user-b"><input id="password-b" type="password"></form>
   `);
-  expect(multi.reason).toBe("ambiguous-password-fields");
+  expect(multi.reason).toBe("choose-target");
   expect(await page.locator("input").evaluateAll((items) => items.map((item) => (item as HTMLInputElement).value))).toEqual(["", "", "", ""]);
 
   const changed = await runFill(page, `
     <form><input id="current" type="password" autocomplete="current-password"><input id="new" type="password" autocomplete="new-password"><input id="confirm" type="password" autocomplete="new-password"></form>
   `);
-  expect(changed.reason).toBe("ambiguous-password-fields");
-  expect(await page.locator("input").evaluateAll((items) => items.map((item) => (item as HTMLInputElement).value))).toEqual(["", "", ""]);
+  expect(changed.reason).toBe("filled");
+  expect(await page.locator("input").evaluateAll((items) => items.map((item) => (item as HTMLInputElement).value))).toEqual([testData.entryPassword, "", ""]);
 });
 
 test("reports iframe and Shadow DOM forms as unsupported", async ({ page }) => {
@@ -446,7 +457,7 @@ test("reads only matching new-password fields and preserves the current password
   const changed = await page.evaluate(() => (window as unknown as {
     vaultUnifiedFillInputs: (values: Record<string, unknown>) => Record<string, unknown>;
   }).vaultUnifiedFillInputs({ capture: true, pageOrigin: "https://other.invalid" }));
-  expect(changed).toEqual({ username: false, password: false, reason: "page-changed" });
+  expect(changed.reason).toBe("page-changed");
 });
 
 const connectMessages = (page: Page) => page.evaluate(() => (window as unknown as { __extensionMock: { connectMessages: string[] } }).__extensionMock.connectMessages);
@@ -527,4 +538,63 @@ test("a connection finished while the popup was closed is acknowledged, and Forg
   await page.getByRole("button", { name: "Forget pairing", exact: true }).click();
   await expect(page.getByRole("button", { name: "Connect to Vault Unified", exact: true })).toBeVisible();
   expect((await connectMessages(page)).filter(type => type === "vault-connect-ack")).toHaveLength(2);
+});
+
+for (const operation of ["login", "otp", "capture", "new-password"]) test(`popup location choice completes real ${operation} filling`, async ({ page, context }, testInfo) => {
+  const website = await context.newPage();
+  await website.goto("/");
+  await website.setContent('<form aria-label="Customer"><input id="a-user" autocomplete="username"><input id="a-pass" type="password" autocomplete="current-password"><input id="a-new" type="password" autocomplete="new-password"><input id="a-otp" autocomplete="one-time-code"></form><form aria-label="Staff"><input id="b-user" autocomplete="username"><input id="b-pass" type="password" autocomplete="current-password"><input id="b-new" type="password" autocomplete="new-password"><input id="b-otp" autocomplete="one-time-code"></form>');
+  await website.addScriptTag({ content: fillScript });
+  if (operation === "capture") {
+    await website.locator("#b-user").fill("generated-user");
+    await website.locator("#b-new").fill(testData.entryPassword);
+    await website.locator("#b-new").blur();
+  }
+  await page.exposeFunction("liveFill", async (values: Record<string, unknown>) => website.evaluate(values => (window as any).vaultUnifiedFillInputs(values), values));
+  await loadPopup(page, {
+    initialState: pairedState(), tabUrl: website.url(), liveFill: true,
+    matches: [{ id: "generated-entry", title: "Generated account", username: "generated-user", has_totp: true }],
+  });
+  await page.addStyleTag({ content: popupCss });
+  await page.locator("#language").selectOption("zh");
+  if (operation === "login") await page.locator("#matches button.match").click();
+  if (operation === "otp") await page.getByRole("button", { name: "填入验证码 Generated account", exact: true }).click();
+  if (operation === "capture") await page.locator("#capture").click();
+  if (operation === "new-password") {
+    await page.locator("#add").click();
+    await page.locator("#save-password").fill(testData.entryPassword);
+    await page.locator("#fill-new").click();
+  }
+  await expect(page.locator("#status")).toHaveText(operation === "otp" ? "找到多个验证码输入框，请选择填充位置。" : "找到多个登录框，请选择填充位置。");
+  await expect(page.locator("#fill-targets button")).toHaveCount(2);
+  if (operation === "login") await page.screenshot({ path: testInfo.outputPath("fill-target-choice-zh.png") });
+  await page.locator("#fill-targets button").nth(1).click();
+  await expect(page.locator("#fill-targets button")).toHaveCount(0);
+  if (operation === "capture") {
+    await expect(page.locator("#save-username")).toHaveValue("generated-user");
+    await expect(page.locator("#save-password")).toHaveValue(testData.entryPassword);
+  } else {
+    const field = operation === "login" ? "pass" : operation === "otp" ? "otp" : "new";
+    await expect(website.locator(`#b-${field}`)).toHaveValue(operation === "otp" ? "123456" : testData.entryPassword);
+    await expect(website.locator(`#a-${field}`)).toHaveValue("");
+  }
+  await website.close();
+});
+
+test("locking after locations appear refuses the chosen fill and clears the choices", async ({ page }) => {
+  await loadPopup(page, {
+    initialState: pairedState(), matches: [{ id: "generated-entry", title: "Generated account", username: "generated-user" }],
+    injectedTargets: [{ id: "generated-first", label: "1. Customer" }, { id: "generated-second", label: "2. Staff" }],
+  });
+  await page.locator("#matches button.match").click();
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (input, init) => String(input).endsWith("/fill")
+      ? new Response(JSON.stringify({ detail: "Desktop vault is locked" }), { status: 423, headers: { "content-type": "application/json" } })
+      : original(input, init);
+  });
+  await page.locator("#fill-targets button").nth(1).click();
+  await expect(page.locator("#fill-targets button")).toHaveCount(0);
+  await expect(page.locator("#accounts")).toBeHidden();
+  expect((await mock(page)).calls.injections).toBe(1);
 });

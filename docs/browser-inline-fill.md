@@ -9,7 +9,10 @@ Enable **Choose accounts inside fields → Enable this website** in the extensio
 Choose V beside a login input, then an account. Alt+Shift+V opens the chooser for
 the focused input; arrows and Enter choose an account. Username-only steps fetch
 only the username, password-only steps fetch only the password. Form companions
-are filled only when unambiguous. Filling never submits a form. Explicit
+are filled only when unambiguous. The popup uses the same `fill.js` engine: it
+resolves inputs per form, uses a focused field when available, and offers location
+buttons when several login/code targets remain. Registration and confirmation
+fields are excluded from normal login filling. Filling never submits a form. Explicit
 one-time-code inputs offer TOTP accounts. Dynamic inputs and open Shadow DOM
 forms use the same delegated focus handling.
 
@@ -35,19 +38,24 @@ or confirm these requests. Closing the window, revocation, navigation and expire
 requests cannot obtain a password through the old confirmation.
 
 No passive credential capture, automatic submission or webpage message bridge
-is installed. Existing popup capture/save/change-password workflows remain
-separate. The only new persistent extension value is non-secret site/language
+is installed. Popup capture and explicit new-password filling also use the shared engine;
+account saving keeps its existing workflow. Location choices retain DOM
+references only; choosing a location re-fetches credentials with the existing
+site and lock checks. The only new persistent extension value is non-secret site/language
 preferences. No vault format changes are required.
 
 ## Validation
 
-- Seven worker boundary tests exercise disabled sites, sender identity, document
+- Worker boundary tests exercise disabled sites, sender identity, document
   lifecycle, origin/port, navigation/revocation races, single-use/expired/cancelled
   frame consent and concurrent preference changes.
-- Five new renderer journeys cover both languages, permission denial/revocation,
+- Renderer journeys cover both languages, permission denial/revocation,
   frame confirmation errors, keyboard choice and closed picker behavior. Axe,
   generated screenshots and artifact scanning passed; the closed picker also
-  has an accessible browser AX tree inspected by the journey.
+  has an accessible browser AX tree inspected by the journey. Generated complex
+  pages exercise popup/inline parity, multiple forms and same-form passwords,
+  login beside registration, field associations, stepwise login, new passwords,
+  capture, TOTP expiry/length, dynamic Shadow DOM and target replacement.
 - Actual isolated Chromium extension/native-host/API journey covers persistent
   reconnect, stepwise login, complex forms, synthetic-click refusal, target
   replacement, cross-origin cancel/confirm, OTP and revocation. This is distinct

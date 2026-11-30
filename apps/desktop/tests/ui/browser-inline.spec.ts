@@ -83,6 +83,7 @@ test("inline keyboard choice fills the selected form without submitting or expos
       },
     } } });
   }, testData.entryPassword);
+  await page.addScriptTag({ content: source("fill.js") });
   await page.addScriptTag({ content: source("inline.js") });
   await page.getByLabel("Password", { exact: true }).click();
   await expect(page.locator('[data-picker="false"]')).toBeVisible();
@@ -96,5 +97,62 @@ test("inline keyboard choice fills the selected form without submitting or expos
   await expect(page.getByLabel("Password", { exact: true })).toHaveValue(testData.entryPassword);
   await expect(page.getByLabel("Username", { exact: true })).toHaveValue("generated-user");
   expect(await page.evaluate(() => (window as any).inlineFixture)).toEqual({ mode: "login", submitted: false });
+  await cdp.detach();
+});
+
+for (const scenario of ["multiple forms", "username step", "password step", "TOTP", "dynamic shadow", "replaced target", "locked"]) test(`inline shared engine handles ${scenario}`, async ({ page }) => {
+  await page.goto("/");
+  const forms = '<form><input id="a-user" autocomplete="username"><input id="a-pass" type="password"></form><form><input id="b-user" autocomplete="username"><input id="b-pass" type="password"></form>';
+  await page.setContent(scenario === "username step" ? '<input id="chosen" autocomplete="section-login username">'
+    : scenario === "password step" || scenario === "replaced target" || scenario === "locked" ? '<input id="chosen" type="password">'
+    : scenario === "TOTP" ? '<input id="a" autocomplete="one-time-code"><input id="chosen" autocomplete="section-verify one-time-code"><input id="pass" type="password">'
+    : scenario === "dynamic shadow" ? '<section id="mount"></section>' : forms);
+  await page.evaluate(({ password, scenario }) => {
+    let listener: any;
+    const state = { mode: "", submitted: false };
+    Object.assign(window, { inlineFixture: state, inlineCommand: () => listener({ type: "vault-inline-open" }, { id: "generated" }, () => {}) });
+    document.addEventListener("submit", event => { event.preventDefault(); state.submitted = true; });
+    Object.defineProperty(window, "chrome", { configurable: true, value: { runtime: {
+      id: "generated", onMessage: { addListener: (value: any) => { listener = value; } },
+      sendMessage: async (message: any) => {
+        if (message.type === "vault-inline-check") return { enabled: true, language: "en" };
+        if (message.type === "vault-inline-matches") return { language: "en", matches: [{ id: "one", title: "Generated account", username: "generated-user", has_totp: true }] };
+        state.mode = message.mode;
+        if (scenario === "locked") return { error: "locked" };
+        const values = message.mode === "otp" ? { otp: "123456", expiresAt: Date.now() + 30_000 }
+          : message.mode === "username" ? { username: "generated-user" }
+          : message.mode === "password" ? { password } : { username: "generated-user", password };
+        if (scenario === "replaced target") document.querySelector("#chosen")!.replaceWith(document.querySelector("#chosen")!.cloneNode());
+        return new Promise(resolve => listener({ type: "vault-inline-deliver", nonce: message.nonce, origin: location.origin, values }, { id: "generated" }, resolve));
+      },
+    } } });
+  }, { password: testData.entryPassword, scenario });
+  await page.addScriptTag({ content: source("fill.js") });
+  await page.addScriptTag({ content: source("inline.js") });
+  if (scenario === "dynamic shadow") await page.locator("#mount").evaluate(mount => {
+    mount.attachShadow({ mode: "open" }).innerHTML = '<form><input id="b-user"><input id="b-pass" type="password"></form>';
+  });
+  const chosen = page.locator(["multiple forms", "dynamic shadow"].includes(scenario) ? "#b-pass" : "#chosen");
+  await chosen.click();
+  await expect(page.locator('[data-picker="false"]')).toBeVisible();
+  await page.evaluate(() => (window as any).inlineCommand());
+  const cdp = await page.context().newCDPSession(page);
+  await expect.poll(async () => (await cdp.send("Accessibility.getFullAXTree")).nodes.some(node => node.role?.value === "button" && node.name?.value?.includes("Generated account"))).toBe(true);
+  await page.keyboard.press("Enter");
+  const mode = scenario === "username step" ? "username" : scenario === "TOTP" ? "otp"
+    : ["multiple forms", "dynamic shadow"].includes(scenario) ? "login" : "password";
+  await expect.poll(() => page.evaluate(() => (window as any).inlineFixture.mode)).toBe(mode);
+  await expect(chosen).toHaveValue(["replaced target", "locked"].includes(scenario) ? ""
+    : scenario === "username step" ? "generated-user" : scenario === "TOTP" ? "123456" : testData.entryPassword);
+  if (["multiple forms", "dynamic shadow"].includes(scenario)) await expect(page.locator("#b-user")).toHaveValue("generated-user");
+  if (scenario === "multiple forms") {
+    await expect(page.locator("#a-user")).toHaveValue("");
+    await expect(page.locator("#a-pass")).toHaveValue("");
+  }
+  if (scenario === "TOTP") {
+    await expect(page.locator("#a")).toHaveValue("");
+    await expect(page.locator("#pass")).toHaveValue("");
+  }
+  expect(await page.evaluate(() => (window as any).inlineFixture.submitted)).toBe(false);
   await cdp.detach();
 });

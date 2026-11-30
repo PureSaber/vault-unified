@@ -4,12 +4,8 @@
   let target = null, host = null, shadow = null, pending = null, timer = null, version = 0;
   let language = navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
   const text = (zh, en) => language === "zh" ? zh : en;
-  const visible = input => input instanceof HTMLInputElement && input.isConnected && !input.disabled && !input.readOnly
-    && input.getBoundingClientRect().width > 0 && input.getBoundingClientRect().height > 0
-    && getComputedStyle(input).visibility === "visible" && getComputedStyle(input).opacity !== "0";
-  const kind = input => !visible(input) || input.autocomplete.toLowerCase() === "new-password" ? null
-    : input.autocomplete.toLowerCase() === "one-time-code" ? "otp"
-    : input.type === "password" ? "password" : ["text", "email", "tel"].includes(input.type) ? "username" : null;
+  const kind = input => vaultUnifiedFillInputs({ pageOrigin: location.origin, kind: true }, input);
+  const visible = input => Boolean(kind(input));
   const request = message => chrome.runtime.sendMessage(message);
   function close() { ++version; clearTimeout(timer); host?.remove(); host = null; shadow = null; pending = null; }
   function locate() {
@@ -38,39 +34,17 @@
     return text("未能填充，请打开扩展检查连接后重试。", "Could not fill. Check the connection in the extension and retry.");
   }
   function plan() {
-    const mode = kind(target);
-    if (!mode) return null;
-    const form = target.form;
-    const scope = form || target.getRootNode();
-    const fields = [...scope.querySelectorAll("input")].filter(visible);
-    const usernames = fields.filter(input => ["text", "email", "tel"].includes(input.type) && ["username", "email"].includes(input.autocomplete.toLowerCase()));
-    const passwords = fields.filter(input => input.type === "password" && input.autocomplete.toLowerCase() !== "new-password");
-    if (mode === "otp") return { mode, otp: target, form };
-    if (mode === "username") return form && passwords.length === 1 && !fields.some(input => input.autocomplete.toLowerCase() === "new-password")
-      ? { mode: "login", username: target, password: passwords[0], form } : { mode, username: target, form };
-    return form && usernames.length === 1 ? { mode: "login", password: target, username: usernames[0], form } : { mode, password: target, form };
+    return vaultUnifiedFillInputs({ pageOrigin: location.origin, plan: true }, target);
   }
   function deliver(message) {
     const selection = pending;
     if (!selection || message.nonce !== selection.nonce || message.origin !== location.origin || Date.now() >= selection.expires) return { filled: false };
     pending = null;
-    const fields = [selection.username, selection.password, selection.otp].filter(Boolean);
-    if (!fields.every(input => visible(input) && input.form === selection.form) || target !== selection.target) return { filled: false };
-    if (selection.password && kind(selection.password) !== "password") return { filled: false };
-    if (selection.otp && (!/^\d{6}(\d{2})?$/.test(message.values.otp || "") || Date.now() >= message.values.expiresAt
-        || (selection.otp.maxLength > 0 && selection.otp.maxLength < message.values.otp.length))) return { filled: false };
-    const values = message.values;
-    if (selection.password && !values.password) return { filled: false };
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    // Validate every chosen element before changing any value. Never submit.
-    for (const field of ["username", "password", "otp"]) if (selection[field] && typeof values[field] === "string") {
-      if (version !== selection.version || target !== selection.target || !visible(selection[field])
-          || (field === "password" && kind(selection[field]) !== "password")) return { filled: false };
-      setter.call(selection[field], values[field]);
-      selection[field].dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-      selection[field].dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-    }
-    close(); return { filled: true };
+    if (target !== selection.target || version !== selection.version) return { filled: false };
+    const result = vaultUnifiedFillInputs({ ...message.values, pageOrigin: message.origin, selection });
+    const filled = ["filled", "otp-filled"].includes(result.reason);
+    if (filled) close();
+    return { filled };
   }
   async function choose(entry, status, buttons) {
     const selection = plan();
@@ -105,7 +79,7 @@
       if (result.error) { status.textContent = errorText(result.error); return; }
       language = result.language;
       const entries = result.matches.filter(entry => kind(target) !== "otp" || entry.has_totp).sort((a, b) => Number(b.id === result.preferred) - Number(a.id === result.preferred)).slice(0, 20);
-      status.textContent = entries.length ? text("选择账号填入当前表单。不会自动提交。", "Choose an account for this form. It will not submit.") : text("此网站没有匹配的账号。", "No matching accounts for this website.");
+      status.textContent = entries.length ? text("选择账号填入当前表单。", "Choose an account for this form.") : text("此网站没有匹配的账号。", "No matching accounts for this website.");
       const buttons = [];
       for (const entry of entries) {
         const button = document.createElement("button"); button.type = "button"; button.className = "account";

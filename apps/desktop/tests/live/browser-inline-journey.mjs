@@ -34,6 +34,32 @@ export async function inlineJourney({ browser, context, api, password, assert })
     await popup.getByText('Suggestions are enabled for this website.', { exact: true }).waitFor();
   }
   try {
+    step = 'popup multiple forms';
+    await website.goto(`${siteUrl}/complex`);
+    await popup.bringToFront();
+    await popup.locator('#matches button.match').click();
+    await popup.locator('#fill-targets button').nth(1).click();
+    await website.waitForFunction(() => document.querySelector('#second-password').value.length > 0);
+    assert(await website.locator('#first-password').inputValue() === '', 'Popup fill changed a different form');
+    assert(await website.locator('#second-password').inputValue() === password, 'Popup did not fill the chosen form');
+    assert(await website.locator('#second-user').inputValue() === 'generated-user', 'Popup did not fill the chosen username');
+    step = 'popup username step';
+    await website.goto(`${siteUrl}/step-one`);
+    await popup.locator('#matches button.match').click();
+    assert(await website.locator('[autocomplete=username]').inputValue() === 'generated-user', 'Popup username step did not fill');
+    assert(await website.evaluate(() => document.querySelector('form').dataset.submitted !== 'yes'), 'Popup username step submitted automatically');
+    step = 'popup password step';
+    await website.goto(`${siteUrl}/step-two`);
+    await popup.locator('#matches button.match').click();
+    assert(await website.locator('[type=password]').inputValue() === password, 'Popup password step did not fill');
+    step = 'popup verification code choice';
+    await website.goto(siteUrl);
+    await website.evaluate(() => { const code = document.createElement('input'); code.autocomplete = 'one-time-code'; code.id = 'second-code'; document.body.append(code); });
+    await popup.getByRole('button', { name: 'Fill verification code Generated restart account', exact: true }).click();
+    await popup.locator('#fill-targets button').nth(1).click();
+    assert(/^\d{6}$/.test(await website.locator('#second-code').inputValue()), 'Popup did not fill the chosen code input');
+    assert(await website.locator('[autocomplete=one-time-code]').first().inputValue() === '', 'Popup code fill changed a different input');
+    assert(await website.locator('[type=password]').inputValue() === '', 'Popup code fill changed a password');
     await enable(siteUrl);
     step = 'username step';
     await website.bringToFront();

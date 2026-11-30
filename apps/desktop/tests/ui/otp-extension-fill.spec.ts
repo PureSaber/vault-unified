@@ -15,6 +15,7 @@ test("verification-code filling checks the target, page and expiry without submi
   expect((await fill({ expiresAt: 0 })).reason).toBe("otp-expired");
   expect((await fill({ pageOrigin: "https://other.invalid" })).reason).toBe("page-changed");
   await page.evaluate(() => { const input = document.createElement("input"); input.autocomplete = "one-time-code"; document.body.append(input); });
-  expect((await fill()).reason).toBe("otp-target-ambiguous");
+  await page.locator("#otp").blur();
+  expect((await fill()).reason).toBe("choose-target");
   await expect(page.locator("#otp")).toHaveValue("");
 });
