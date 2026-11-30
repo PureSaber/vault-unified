@@ -139,3 +139,31 @@ def test_lock_during_remote_revalidation_cannot_enable_or_import(api_client):
         assert path.read_bytes() == before
         assert load_prefs(path).enabled_sources == []
         assert adapter.create_calls == adapter.update_calls == adapter.delete_calls == 0
+
+@pytest.mark.parametrize("mode", ["reported", "unexpected"])
+def test_failure_after_persisting_connection_remains_visible_without_importing(api_client, mode):
+    """A failed pull must not hide the already committed connection preference."""
+    from vault_unified.session import sessions
+    from vault_unified.sync.engine import SyncResult
+
+    client, path = api_client
+    token = _unlock(client)
+    adapter = FakeBitwarden()
+    remote(adapter)
+    client.put("/api/sync/preferences", headers=_headers(token), json={"enabled_sources": []})
+    with patch("vault_unified.manager.get_adapter", return_value=adapter), patch("vault_unified.sync.engine.get_adapter", return_value=adapter):
+        plan = preview(client, token)
+        vault = sessions.get(token)
+        if mode == "reported":
+            with patch.object(vault, "execute_sync", return_value=SyncResult(errors=["pull bitwarden: ConnectionError"])):
+                response = execute(client, token, plan)
+            assert response.status_code == 200
+            assert response.json()["errors"] == ["pull bitwarden: ConnectionError"]
+        else:
+            with patch.object(vault, "execute_sync", side_effect=RuntimeError("Generated unexpected import failure")):
+                with pytest.raises(RuntimeError, match="Generated unexpected import failure"):
+                    execute(client, token, plan)
+
+        assert client.get("/api/sync/preferences", headers=_headers(token)).json()["enabled_sources"] == ["bitwarden"]
+        assert client.get("/api/entries", headers=_headers(token)).json() == []
+        assert adapter.create_calls == adapter.update_calls == adapter.delete_calls == 0
