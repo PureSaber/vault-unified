@@ -108,3 +108,63 @@ test("existing connection shows conflicts and keeps both versions until resoluti
     await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeVisible();
   } finally { await sidecar.stop(); }
 });
+
+test("a failed first import still shows the enabled connection and supports retry", async ({ page }) => {
+  test.setTimeout(90000);
+  const sidecar = await startGeneratedSidecar(page, { integrations: true });
+  try {
+    const headers = await begin(page);
+    // One read builds the initial preview; another revalidates it; the third is the import.
+    await writeFile(join(sidecar.directory, "integration-control.json"), JSON.stringify({ fail_on_list_read: 3 }));
+    await configure(page);
+    const review = page.getByRole("region", { name: "Read-only preview", exact: true });
+    await expect(review).toBeVisible();
+    await page.getByRole("button", { name: "Confirm import and enable", exact: true }).click();
+    await expect(review).toHaveCount(0);
+    await expect(page.getByText("The connection is enabled, but some accounts were not imported.", { exact: true })).toBeVisible();
+    await expect(page.getByText(/pull bitwarden: ConnectionError/)).toBeVisible();
+    await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Bitwarden", exact: true }) }).getByText("Enabled", { exact: true })).toBeVisible();
+    expect((await (await page.request.get(`${sidecar.apiUrl}/sync/preferences`, { headers })).json()).enabled_sources).toEqual(["bitwarden"]);
+    expect(await (await page.request.get(`${sidecar.apiUrl}/entries`, { headers })).json()).toEqual([]);
+
+    await writeFile(join(sidecar.directory, "integration-control.json"), JSON.stringify({}));
+    await configure(page);
+    await expect(review).toBeVisible();
+    await page.getByRole("button", { name: "Confirm import", exact: true }).click();
+    await expect(review).toHaveCount(0);
+    expect(await (await page.request.get(`${sidecar.apiUrl}/entries`, { headers })).json()).toHaveLength(1);
+  } finally { await sidecar.stop(); }
+});
+
+test("unexpected apply failure refreshes the persisted connection state", async ({ page }, testInfo) => {
+  test.setTimeout(90000);
+  const sidecar = await startGeneratedSidecar(page, { integrations: true });
+  try {
+    const headers = await begin(page);
+    await configure(page);
+    const review = page.getByRole("region", { name: "Read-only preview", exact: true });
+    await expect(review).toBeVisible();
+    testInfo.annotations.push({ type: "expected-request-failures", description: "1" });
+    await page.route("**/sync/execute", async route => {
+      // Model an exception after the server commits the enable preference.
+      const saved = await page.request.put(`${sidecar.apiUrl}/sync/preferences`, {
+        headers, data: { enabled_sources: ["bitwarden"] },
+      });
+      expect(saved.ok()).toBe(true);
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Generated apply failure after enable" }) });
+    });
+    await page.getByRole("button", { name: "Confirm import and enable", exact: true }).click();
+    await expect(review).toHaveCount(0);
+    await expect(page.getByText(/The connection is enabled, but some accounts were not imported/)).toBeVisible();
+    await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Bitwarden", exact: true }) }).getByText("Enabled", { exact: true })).toBeVisible();
+    expect((await (await page.request.get(`${sidecar.apiUrl}/sync/preferences`, { headers })).json()).enabled_sources).toEqual(["bitwarden"]);
+    expect(await (await page.request.get(`${sidecar.apiUrl}/entries`, { headers })).json()).toEqual([]);
+
+    await page.unroute("**/sync/execute");
+    await configure(page);
+    await expect(review).toBeVisible();
+    await page.getByRole("button", { name: "Confirm import", exact: true }).click();
+    await expect(review).toHaveCount(0);
+    expect(await (await page.request.get(`${sidecar.apiUrl}/entries`, { headers })).json()).toHaveLength(1);
+  } finally { await sidecar.stop(); }
+});
