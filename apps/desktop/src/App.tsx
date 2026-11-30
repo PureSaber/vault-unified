@@ -373,10 +373,14 @@ function AppShell() {
       showToast(locale === "zh" ? "正在保存，请等待完成" : "Save in progress; please wait", "info");
       return;
     }
+    // Even a clean editor may still have an encrypted checkpoint from an earlier edit.
+    // Drain and clear it before unmounting; the debounce cleanup would otherwise be cancelled.
+    if (!force && page === "editor" && draftActions.current && draftActions.current.canPreserve() !== false) {
+      void preserveDraftAndLeave({ kind: "navigate", page: target, entry });
+      return;
+    }
     if (editorDirty && !force) {
-      const action = { kind: "navigate", page: target, entry } as const;
-      if (page === "editor" && draftActions.current && draftActions.current.canPreserve() !== false) void preserveDraftAndLeave(action);
-      else setPendingAction(action);
+      setPendingAction({ kind: "navigate", page: target, entry });
       return;
     }
     setEditorDirty(false);
