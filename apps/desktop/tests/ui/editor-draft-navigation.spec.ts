@@ -60,6 +60,36 @@ for (const editing of [false, true]) test(`${editing ? "existing" : "new"} accou
   } finally { await sidecar.stop(); }
 });
 
+
+for (const editing of [false, true]) test(`reverting an autosaved ${editing ? "existing" : "new"} account edit leaves no stale recovery draft`, async ({ page }) => {
+  const sidecar = await startGeneratedSidecar(page);
+  try {
+    const headers = await create(page);
+    await page.getByRole("button", { name: "Add password", exact: true }).click();
+    if (editing) {
+      await page.getByLabel("Website or app name", { exact: true }).fill("Generated unchanged account");
+      await page.getByLabel("Password", { exact: true }).fill(testData.entryPassword);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByRole("button", { name: "Open Generated unchanged account", exact: true }).click();
+      await page.getByRole("article").getByRole("button", { name: "Edit", exact: true }).click();
+    }
+    await page.getByLabel("Notes", { exact: true }).fill("Generated edit to undo");
+    await expect(page.getByText("Draft saved encrypted; resume after unlocking", { exact: true })).toBeVisible();
+    expect((await (await page.request.get(`${sidecar.apiUrl}/personal/drafts`, { headers })).json()).items).toHaveLength(1);
+
+    // The editor is clean again, but the earlier encrypted checkpoint still exists.
+    // Navigate before the normal delayed checkpoint deletion runs.
+    await page.getByLabel("Notes", { exact: true }).fill("");
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect((await (await page.request.get(`${sidecar.apiUrl}/personal/drafts`, { headers })).json()).items).toHaveLength(0);
+    await page.getByRole("button", { name: "Passwords", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Resume editing", exact: true })).toHaveCount(0);
+  } finally { await sidecar.stop(); }
+});
+
 test("failed navigation checkpoint retains the edit and retries the same navigation", async ({ page }, testInfo) => {
   const sidecar = await startGeneratedSidecar(page);
   try {
