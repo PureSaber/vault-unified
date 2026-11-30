@@ -130,6 +130,160 @@ const copy = {
   },
 } as const;
 
+  function interpolate(template: string, values: Record<string, string | number>): string {
+    return Object.entries(values).reduce(
+      (resultText, [key, value]) => resultText.replace(`{${key}}`, String(value)),
+      template,
+    );
+  }
+
+export function SyncPreviewDetails({ preview }: { preview: SyncPreview }) {
+  const { locale } = useI18n();
+  const text = copy[locale];
+  function actionLabel(action: SyncPreviewOperation["action"]): string {
+    return text.actions[action];
+  }
+
+  function fieldLabel(field: string): string {
+    return text.fields[field as keyof typeof text.fields] || field;
+  }
+
+  function renderOperation(operation: SyncPreviewOperation) {
+    const deletionText = operation.deletion_side === "this_device"
+      ? text.willDeleteDevice
+      : operation.deletion_side === "connected_service"
+        ? interpolate(text.willDeleteService, { service: operation.source_label })
+        : "";
+    return (
+      <li className="sync-operation" key={operation.operation_id}>
+        <div className="sync-operation-heading">
+          <strong>{operation.title || "—"}</strong>
+          <span className="badge">{operation.direction === "pull" ? text.pull : text.push}</span>
+        </div>
+        <div className="sync-operation-meta">
+          {operation.username_display && <span>{text.account}: {operation.username_display}</span>}
+          {operation.website_host && <span>{text.website}: {operation.website_host}</span>}
+        </div>
+        {operation.changed_fields.length > 0 ? (
+          <p>{text.changedFields}: {operation.changed_fields.map(fieldLabel).join(", ")}</p>
+        ) : operation.action !== "delete" && (
+          <p className="sync-muted">{text.noChangedFields}</p>
+        )}
+        {deletionText && <p className="sync-deletion-target">{deletionText}</p>}
+        {operation.next_step && (
+          <p className="sync-warning">{text.nextStep}: {operation.next_step.replace(/_/g, " ")}</p>
+        )}
+        <details>
+          <summary>{text.technicalDetails}</summary>
+          <dl className="sync-operation-technical">
+            <div><dt>Operation ID</dt><dd>{operation.operation_id}</dd></div>
+            {operation.local_id && <div><dt>Device ID</dt><dd>{operation.local_id}</dd></div>}
+            {operation.remote_id && <div><dt>Service ID</dt><dd>{operation.remote_id}</dd></div>}
+            <div><dt>Reason</dt><dd>{operation.reason}</dd></div>
+          </dl>
+        </details>
+      </li>
+    );
+  }
+  return <>
+          <p className="field-hint">
+            {text.expires}:{" "}
+            {new Date(preview.expires_at).toLocaleString()}
+          </p>
+
+          <div className="sync-preview-sources">
+            {(Object.entries(preview.per_source) as [
+              string,
+              SyncSourcePreview
+            ][]).map(([source, item]) => {
+              const grouped = item.operations.reduce<Record<string, SyncPreviewOperation[]>>(
+                (groups, operation) => {
+                  (groups[operation.action] ||= []).push(operation);
+                  return groups;
+                },
+                {},
+              );
+              return (
+                <section className="sync-source-preview" key={source}>
+                  <h4>
+                    {item.label || source.replace(/_/g, " ")}
+                    <br />
+                    <span className="sync-muted">{item.status}</span>
+                  </h4>
+                  <div className="sync-source-counts">
+                    {preview.include_pull && (
+                      <div>
+                        <strong>{text.pull}</strong>:{" "}
+                        {text.remoteTotal} {item.pull.remote_total};{" "}
+                        {text.add} {item.pull.add}; {text.update}{" "}
+                        {item.pull.update}; {text.conflict}{" "}
+                        {item.pull.conflict}; {text.unchanged}{" "}
+                        {item.pull.unchanged}; {text.localOnly}{" "}
+                        {item.pull.local_only}; {text.deleteObserved}{" "}
+                        {item.pull.delete_observed}
+                      </div>
+                    )}
+                    {preview.include_push && (
+                      <div>
+                        <strong>{text.push}</strong>: {text.create}{" "}
+                        {item.push.create}; {text.update}{" "}
+                        {item.push.update}; {text.delete}{" "}
+                        {item.push.delete}; {text.pending}{" "}
+                        {item.push.pending}
+                      </div>
+                    )}
+                    {item.error && (
+                      <div className="sync-error">{item.error}</div>
+                    )}
+                  </div>
+                  {item.operations.length > 0 && (
+                    <div className="sync-operation-groups">
+                      <strong>{text.operationDetails}</strong>
+                      {Object.entries(grouped).map(([action, operations]) => (
+                        <section
+                          className={`sync-operation-group${action === "delete" ? " sync-operation-danger" : ""}`}
+                          key={action}
+                          aria-label={`${actionLabel(action as SyncPreviewOperation["action"])} ${operations.length}`}
+                        >
+                          <h5>{actionLabel(action as SyncPreviewOperation["action"])} ({operations.length})</h5>
+                          <ul>{operations.map(renderOperation)}</ul>
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+
+          <div className="result-panel">
+            {text.add}: {preview.totals.pull_add}; {text.update}:{" "}
+            {preview.totals.pull_update +
+              preview.totals.push_update}
+            ; {text.conflict}: {preview.totals.pull_conflict};{" "}
+            {text.create}: {preview.totals.push_create};{" "}
+            {text.delete}:{" "}
+            {preview.totals.push_delete +
+              preview.totals.pull_delete_observed}
+            ; {text.pending}: {preview.totals.pending};{" "}
+            {text.unavailable}:{" "}
+            {preview.totals.unavailable_sources}
+          </div>
+
+          {preview.warnings.length > 0 && (
+            <div className="error" role="alert">
+              <strong>{text.warning}</strong>
+              <ul>
+                {preview.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+  </>;
+}
+
 interface Props {
   onOpenConflicts?: () => void;
   onSyncDone?: () => void;
@@ -239,58 +393,6 @@ export default function SyncPanel({
     }
   }
 
-  function actionLabel(action: SyncPreviewOperation["action"]): string {
-    return text.actions[action];
-  }
-
-  function fieldLabel(field: string): string {
-    return text.fields[field as keyof typeof text.fields] || field;
-  }
-
-  function interpolate(template: string, values: Record<string, string | number>): string {
-    return Object.entries(values).reduce(
-      (resultText, [key, value]) => resultText.replace(`{${key}}`, String(value)),
-      template,
-    );
-  }
-
-  function renderOperation(operation: SyncPreviewOperation) {
-    const deletionText = operation.deletion_side === "this_device"
-      ? text.willDeleteDevice
-      : operation.deletion_side === "connected_service"
-        ? interpolate(text.willDeleteService, { service: operation.source_label })
-        : "";
-    return (
-      <li className="sync-operation" key={operation.operation_id}>
-        <div className="sync-operation-heading">
-          <strong>{operation.title || "—"}</strong>
-          <span className="badge">{operation.direction === "pull" ? text.pull : text.push}</span>
-        </div>
-        <div className="sync-operation-meta">
-          {operation.username_display && <span>{text.account}: {operation.username_display}</span>}
-          {operation.website_host && <span>{text.website}: {operation.website_host}</span>}
-        </div>
-        {operation.changed_fields.length > 0 ? (
-          <p>{text.changedFields}: {operation.changed_fields.map(fieldLabel).join(", ")}</p>
-        ) : operation.action !== "delete" && (
-          <p className="sync-muted">{text.noChangedFields}</p>
-        )}
-        {deletionText && <p className="sync-deletion-target">{deletionText}</p>}
-        {operation.next_step && (
-          <p className="sync-warning">{text.nextStep}: {operation.next_step.replace(/_/g, " ")}</p>
-        )}
-        <details>
-          <summary>{text.technicalDetails}</summary>
-          <dl className="sync-operation-technical">
-            <div><dt>Operation ID</dt><dd>{operation.operation_id}</dd></div>
-            {operation.local_id && <div><dt>Device ID</dt><dd>{operation.local_id}</dd></div>}
-            {operation.remote_id && <div><dt>Service ID</dt><dd>{operation.remote_id}</dd></div>}
-            <div><dt>Reason</dt><dd>{operation.reason}</dd></div>
-          </dl>
-        </details>
-      </li>
-    );
-  }
 
   return (
     <div className="card">
@@ -375,100 +477,7 @@ export default function SyncPanel({
           <h3 id="sync-preview-heading" className="section-title">
             {text.plan}
           </h3>
-          <p className="field-hint">
-            {text.expires}:{" "}
-            {new Date(preview.expires_at).toLocaleString()}
-          </p>
-
-          <div className="sync-preview-sources">
-            {(Object.entries(preview.per_source) as [
-              string,
-              SyncSourcePreview
-            ][]).map(([source, item]) => {
-              const grouped = item.operations.reduce<Record<string, SyncPreviewOperation[]>>(
-                (groups, operation) => {
-                  (groups[operation.action] ||= []).push(operation);
-                  return groups;
-                },
-                {},
-              );
-              return (
-                <section className="sync-source-preview" key={source}>
-                  <h4>
-                    {item.label || source.replace(/_/g, " ")}
-                    <br />
-                    <span className="sync-muted">{item.status}</span>
-                  </h4>
-                  <div className="sync-source-counts">
-                    {preview.include_pull && (
-                      <div>
-                        <strong>{text.pull}</strong>:{" "}
-                        {text.remoteTotal} {item.pull.remote_total};{" "}
-                        {text.add} {item.pull.add}; {text.update}{" "}
-                        {item.pull.update}; {text.conflict}{" "}
-                        {item.pull.conflict}; {text.unchanged}{" "}
-                        {item.pull.unchanged}; {text.localOnly}{" "}
-                        {item.pull.local_only}; {text.deleteObserved}{" "}
-                        {item.pull.delete_observed}
-                      </div>
-                    )}
-                    {preview.include_push && (
-                      <div>
-                        <strong>{text.push}</strong>: {text.create}{" "}
-                        {item.push.create}; {text.update}{" "}
-                        {item.push.update}; {text.delete}{" "}
-                        {item.push.delete}; {text.pending}{" "}
-                        {item.push.pending}
-                      </div>
-                    )}
-                    {item.error && (
-                      <div className="sync-error">{item.error}</div>
-                    )}
-                  </div>
-                  {item.operations.length > 0 && (
-                    <div className="sync-operation-groups">
-                      <strong>{text.operationDetails}</strong>
-                      {Object.entries(grouped).map(([action, operations]) => (
-                        <section
-                          className={`sync-operation-group${action === "delete" ? " sync-operation-danger" : ""}`}
-                          key={action}
-                          aria-label={`${actionLabel(action as SyncPreviewOperation["action"])} ${operations.length}`}
-                        >
-                          <h5>{actionLabel(action as SyncPreviewOperation["action"])} ({operations.length})</h5>
-                          <ul>{operations.map(renderOperation)}</ul>
-                        </section>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-          </div>
-
-          <div className="result-panel">
-            {text.add}: {preview.totals.pull_add}; {text.update}:{" "}
-            {preview.totals.pull_update +
-              preview.totals.push_update}
-            ; {text.conflict}: {preview.totals.pull_conflict};{" "}
-            {text.create}: {preview.totals.push_create};{" "}
-            {text.delete}:{" "}
-            {preview.totals.push_delete +
-              preview.totals.pull_delete_observed}
-            ; {text.pending}: {preview.totals.pending};{" "}
-            {text.unavailable}:{" "}
-            {preview.totals.unavailable_sources}
-          </div>
-
-          {preview.warnings.length > 0 && (
-            <div className="error" role="alert">
-              <strong>{text.warning}</strong>
-              <ul>
-                {preview.warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <SyncPreviewDetails preview={preview} />
 
           {preview.destructive_count > 0 && (
             <label className="checkbox-field sync-deletion-review">

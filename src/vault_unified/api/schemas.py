@@ -317,6 +317,7 @@ class SyncPreviewIn(BaseModel):
 
 class SyncExecuteIn(BaseModel):
     preview_token: str = Field(min_length=32, max_length=512)
+    enable_connection: bool = False
 
 
 class ConflictResolveIn(BaseModel):

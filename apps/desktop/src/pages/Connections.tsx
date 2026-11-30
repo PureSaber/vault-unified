@@ -54,7 +54,7 @@ export default function Connections({ conflictCount, onOpenConflicts, onSyncDone
 
       <ConnectionTools />
       <PersonalSync onDirtyChange={setPersonalDirty} onSavingChange={setPersonalBusy} />
-      <IntegrationManager onDirtyChange={setIntegrationDirty} onSavingChange={setIntegrationBusy} />
+      <IntegrationManager onDirtyChange={setIntegrationDirty} onSavingChange={setIntegrationBusy} onSyncDone={onSyncDone} />
 
       <section className="settings-section" aria-labelledby="sync-details-heading">
         <h3 id="sync-details-heading" className="section-title">

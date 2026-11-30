@@ -6,7 +6,7 @@ import type { Frame, Page, Request, Response } from "@playwright/test";
 import { testData } from "./test-data";
 
 /** Real isolated API, with only Tauri's runtime-config handoff substituted. */
-export async function startGeneratedSidecar(page: Page, options: { oldPayload?: boolean; personalSync?: boolean; sharing?: boolean; nativeHarness?: boolean } = {}) {
+export async function startGeneratedSidecar(page: Page, options: { oldPayload?: boolean; personalSync?: boolean; sharing?: boolean; nativeHarness?: boolean; integrations?: boolean } = {}) {
   const root = resolve(process.cwd(), "../..");
   const directory = await mkdtemp(join(tmpdir(), "vault-renderer-generated-"));
   let child: ChildProcess | undefined;
@@ -109,12 +109,12 @@ export async function startGeneratedSidecar(page: Page, options: { oldPayload?: 
   };
   try {
     child = spawn(join(root, process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python"),
-      options.oldPayload ? ["-c", "import os; from pathlib import Path; from vault_unified.v3_crypto import create_v3_file; create_v3_file(Path(os.environ['VAULT_FILE']), os.environ['UI_TEST_MASTER_PASSWORD'], {'version': 2, 'entries': {}}); from vault_unified.api.app import main; main()"] : ["-m", "vault_unified.api.app"], {
+      options.oldPayload ? ["-c", "import os; from pathlib import Path; from vault_unified.v3_crypto import create_v3_file; create_v3_file(Path(os.environ['VAULT_FILE']), os.environ['UI_TEST_MASTER_PASSWORD'], {'version': 2, 'entries': {}}); from vault_unified.api.app import main; main()"] : options.integrations ? ["-c", "import runpy,sys; runpy.run_path(sys.argv[1], run_name='__main__')", join(root, "tests/helpers/integration_setup_fixture.py")] : ["-m", "vault_unified.api.app"], {
         cwd: directory, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
         env: {
           ...process.env, PYTHONPATH: join(root, "src"), PYTHONUNBUFFERED: "1",
           VAULT_API_BOOTSTRAP_SECRET: testData.bootstrapSecret, VAULT_API_PORT: "0",
-          VAULT_API_HOST: "127.0.0.1", VAULT_DATA_DIR: directory,
+          VAULT_API_HOST: "127.0.0.1", VAULT_DATA_DIR: directory, VAULT_BROWSER_DISCOVERY_DIR: join(directory, "bridge"),
           VAULT_FILE: join(directory, "generated.vault"), VAULT_CONFIG_DIR: join(directory, "config"),
         },
       });

@@ -11,6 +11,8 @@ import { useToast } from "./Toast";
 import ConfirmDialog from "./ConfirmDialog";
 import PathPicker from "./PathPicker";
 import { useTaskLifetime } from "./useTaskLifetime";
+import { SyncPreviewDetails } from "../pages/SyncPanel";
+import SyncResultSummary, { type SyncResultData } from "./SyncResultSummary";
 
 const copy = {
   zh: {
@@ -23,16 +25,15 @@ const copy = {
     select: "设置此连接",
     change: "继续设置",
     close: "收起",
-    steps: ["检查安装", "配置", "测试", "首次导入预览", "确认启用"],
+    steps: ["配置并测试", "查看变更", "确认导入并启用"],
     toolReady: "已找到官方连接工具",
     toolMissing: "缺少官方连接工具。请先按该服务的官方说明安装。",
     save: "保存配置",
+    configure: "配置并查看变更",
     saving: "正在保存…",
-    test: "测试连接",
-    testing: "正在测试…",
     preview: "预览首次导入",
     previewing: "正在生成预览…",
-    enable: "确认启用连接",
+    enable: "确认导入并启用",
     enabling: "正在启用…",
     clear: "清除连接",
     clearTitle: "清除这个连接？",
@@ -41,7 +42,12 @@ const copy = {
     required: "必填",
     saved: "连接配置已保存",
     cleared: "连接配置已清除",
-    enabledDone: "连接已启用。请在同步详情中重新预览并确认首次导入。",
+    enabledDone: "连接已启用。",
+    enableOnly: "仅启用，暂不导入",
+    confirmChanges: "确认导入",
+    reviewDeletes: "我已查看这些删除操作",
+    stale: "变更已更新，请核对后再次确认。",
+    importIncomplete: "连接已启用，但部分账号未导入。请检查结果并重新预览。",
     previewSummary: "只读预览",
     noChanges: "没有需要导入的条目。",
     technical: "连接高级设置",
@@ -66,16 +72,15 @@ const copy = {
     select: "Set up this connection",
     change: "Continue setup",
     close: "Collapse",
-    steps: ["Check installation", "Configure", "Test", "Preview first import", "Confirm enable"],
+    steps: ["Configure and test", "Review changes", "Import and enable"],
     toolReady: "Official connection tool found",
     toolMissing: "The official connection tool is missing. Install it using the service's official instructions.",
     save: "Save configuration",
+    configure: "Configure and review changes",
     saving: "Saving…",
-    test: "Test connection",
-    testing: "Testing…",
     preview: "Preview first import",
     previewing: "Building preview…",
-    enable: "Confirm and enable connection",
+    enable: "Confirm import and enable",
     enabling: "Enabling…",
     clear: "Clear connection",
     clearTitle: "Clear this connection?",
@@ -84,7 +89,12 @@ const copy = {
     required: "required",
     saved: "Connection configuration saved",
     cleared: "Connection configuration cleared",
-    enabledDone: "Connection enabled. Create a fresh preview in sync details before confirming the first import.",
+    enabledDone: "Connection enabled.",
+    enableOnly: "Enable without importing",
+    confirmChanges: "Confirm import",
+    reviewDeletes: "I reviewed these deletion operations",
+    stale: "The changes were refreshed. Review them before confirming again.",
+    importIncomplete: "The connection is enabled, but some accounts were not imported. Check the results and preview again.",
     previewSummary: "Read-only preview",
     noChanges: "No entries need to be imported.",
     technical: "Connection advanced settings",
@@ -115,7 +125,7 @@ function enabledSources(prefs: SyncPrefs, items: Integration[]): string[] {
   return prefs.enabled_sources;
 }
 
-export default function IntegrationManager({ onDirtyChange, onSavingChange }: { onDirtyChange?: (value: boolean) => void; onSavingChange?: (value: boolean) => void }) {
+export default function IntegrationManager({ onDirtyChange, onSavingChange, onSyncDone }: { onDirtyChange?: (value: boolean) => void; onSavingChange?: (value: boolean) => void; onSyncDone?: () => void }) {
   const alive = useTaskLifetime();
   const { locale } = useI18n();
   const text = copy[locale];
@@ -130,6 +140,8 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
   const [busy, setBusy] = useState<string | null>(null);
   const [tests, setTests] = useState<Record<string, IntegrationTestResult>>({});
   const [preview, setPreview] = useState<SyncPreview | null>(null);
+  const [result, setResult] = useState<SyncResultData | null>(null);
+  const [deletionsReviewed, setDeletionsReviewed] = useState(false);
   const [showSelectedTechnical, setShowSelectedTechnical] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [clearSource, setClearSource] = useState<string | null>(null);
@@ -159,7 +171,7 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
     () => Object.fromEntries(items.map((item) => [item.source, item])),
     [items],
   );
-  const dirty = JSON.stringify(drafts) !== JSON.stringify(initialDrafts(items)) || JSON.stringify(prefs) !== JSON.stringify(savedPrefs) || preview !== null;
+  const dirty = JSON.stringify(drafts) !== JSON.stringify(initialDrafts(items)) || JSON.stringify(prefs) !== JSON.stringify(savedPrefs);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => { onSavingChange?.(busy !== null); }, [busy, onSavingChange]);
   useEffect(() => () => { onDirtyChange?.(false); onSavingChange?.(false); }, [onDirtyChange, onSavingChange]);
@@ -167,6 +179,8 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
   const enabled = new Set(prefs ? enabledSources(prefs, items) : []);
 
   function updateDraft(source: string, key: string, value: string) {
+    setPreview(null); setResult(null); setDeletionsReviewed(false);
+    setTests(previous => { const next = { ...previous }; delete next[source]; return next; });
     setDrafts((previous) => ({
       ...previous,
       [source]: { ...(previous[source] || {}), [key]: value },
@@ -197,35 +211,16 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
       const updated = await api.saveIntegration(source, values);
       if (!alive.current) return;
       replaceItem(updated);
-      setTests((previous) => {
-        const next = { ...previous };
-        delete next[source];
-        return next;
-      });
-      setPreview(null);
-      showToast(text.saved);
+      setPreview(null); setResult(null); setDeletionsReviewed(false);
+      const tested = await api.testIntegration(source);
+      if (!alive.current) return;
+      setTests(previous => ({ ...previous, [source]: tested }));
+      if (!tested.available) return;
+      const plan = await api.previewSync(true, false, [source]);
+      if (alive.current) setPreview(plan);
     } catch (saveError) {
       if (!alive.current) return;
       const message = String(saveError).replace(/^Error:\s*/, "");
-      setError(message);
-      showToast(message, "error");
-    } finally {
-      if (alive.current) setBusy(null);
-    }
-  }
-
-  async function testConnection(source: string) {
-    setBusy(`test:${source}`);
-    setError("");
-    try {
-      const result = await api.testIntegration(source);
-      if (!alive.current) return;
-      setTests((previous) => ({ ...previous, [source]: result }));
-      setPreview(null);
-      showToast(result.message, result.available ? "success" : "error");
-    } catch (testError) {
-      if (!alive.current) return;
-      const message = String(testError).replace(/^Error:\s*/, "");
       setError(message);
       showToast(message, "error");
     } finally {
@@ -239,7 +234,7 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
     try {
       const result = await api.previewSync(true, false, [source]);
       if (!alive.current) return;
-      setPreview(result);
+      setPreview(result); setDeletionsReviewed(false); setResult(null);
     } catch (previewError) {
       if (!alive.current) return;
       const message = String(previewError).replace(/^Error:\s*/, "");
@@ -250,24 +245,51 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
     }
   }
 
-  async function enableConnection(source: string) {
-    if (!prefs || !preview) return;
-    setBusy(`enable:${source}`);
+  async function enableConnection(source: string, importChanges: boolean) {
+    if (!savedPrefs || (importChanges && (!preview || (preview.destructive_count > 0 && !deletionsReviewed)))) return;
+    setBusy(`enable:${source}`); setError("");
     try {
-      const nextEnabled = Array.from(new Set([...enabledSources(prefs, items), source]));
-      const saved = await api.savePrefs({ ...prefs, enabled_sources: nextEnabled });
+      if (importChanges) {
+        const outcome = await api.executeSync(preview!.preview_token, true) as SyncResultData;
+        if (!alive.current) return;
+        setResult(outcome);
+        if (outcome.errors?.length || outcome.operations?.some(operation => operation.status === "failed" || operation.status === "pending_verification")) {
+          setError(text.importIncomplete);
+        }
+        onSyncDone?.();
+      } else {
+        const nextEnabled = Array.from(new Set([...enabledSources(savedPrefs, items), source]));
+        await api.savePrefs({ enabled_sources: nextEnabled });
+      }
       if (!alive.current) return;
-      setPrefs(saved); setSavedPrefs(saved);
-      setPreview(null);
-      showToast(text.enabledDone);
+      const saved = await api.getPrefs();
+      if (!alive.current) return;
+      setPrefs(saved); setSavedPrefs(saved); setPreview(null);
+      if (!importChanges) showToast(text.enabledDone);
     } catch (enableError) {
       if (!alive.current) return;
+      setPreview(null);
       const message = String(enableError).replace(/^Error:\s*/, "");
-      setError(message);
-      showToast(message, "error");
-    } finally {
-      if (alive.current) setBusy(null);
-    }
+      // An unexpected error can happen after the server has enabled the source.
+      // Read back the persisted preference instead of leaving the status stale.
+      let connectionEnabled = false;
+      if (importChanges) {
+        try {
+          const current = await api.getPrefs();
+          if (!alive.current) return;
+          setPrefs(current); setSavedPrefs(current);
+          connectionEnabled = enabledSources(current, items).includes(source);
+        } catch { /* Preserve the original failure and allow a later refresh. */ }
+      }
+      const stalePreview = /preview|state changed|became unavailable/i.test(message);
+      setError(connectionEnabled && !stalePreview ? `${text.importIncomplete} ${message}` : message);
+      if (importChanges && stalePreview) {
+        try {
+          const fresh = await api.previewSync(true, false, [source]);
+          if (alive.current) { setPreview(fresh); setDeletionsReviewed(false); setError(text.stale); }
+        } catch (refreshError) { if (alive.current) setError(String(refreshError).replace(/^Error:\s*/, "")); }
+      }
+    } finally { if (alive.current) setBusy(null); }
   }
 
   async function clearConnection() {
@@ -358,7 +380,7 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
                   aria-pressed={selected === item.source}
                   onClick={() => {
                     setSelected(selected === item.source ? null : item.source);
-                    setShowSelectedTechnical(false);
+                    setShowSelectedTechnical(false); setPreview(null); setResult(null); setDeletionsReviewed(false);
                   }}
                 >
                   {selected === item.source ? text.close : item.configured ? text.change : text.select}
@@ -423,19 +445,9 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
 
           <div className="button-row">
             <button type="button" className="secondary" disabled={busy !== null} onClick={() => save(selectedItem.source)}>
-              {busy === `save:${selectedItem.source}` ? text.saving : text.save}
+              {busy === `save:${selectedItem.source}` ? text.saving : text.configure}
             </button>
-            <button type="button" className="secondary" disabled={busy !== null} onClick={() => testConnection(selectedItem.source)}>
-              {busy === `test:${selectedItem.source}` ? text.testing : text.test}
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={busy !== null || (!tests[selectedItem.source]?.available && !enabled.has(selectedItem.source))}
-              onClick={() => previewImport(selectedItem.source)}
-            >
-              {busy === `preview:${selectedItem.source}` ? text.previewing : text.preview}
-            </button>
+            {tests[selectedItem.source]?.available && !preview && <button type="button" className="secondary" onClick={() => previewImport(selectedItem.source)}>{text.preview}</button>}
           </div>
 
           {tests[selectedItem.source] && (
@@ -445,24 +457,17 @@ export default function IntegrationManager({ onDirtyChange, onSavingChange }: { 
           )}
 
           {preview && preview.sources.includes(selectedItem.source) && (
-            <div className="connection-import-preview" role="status">
-              <strong>{text.previewSummary}</strong>
-              {preview.operations.length === 0 ? (
-                <p>{text.noChanges}</p>
-              ) : (
-                <ul>
-                  {preview.operations.map((operation) => (
-                    <li key={operation.operation_id}>{operation.title || operation.source_label}: {text.steps[3]}</li>
-                  ))}
-                </ul>
-              )}
-              {!enabled.has(selectedItem.source) && (
-                <button type="button" className="primary" disabled={busy !== null} onClick={() => enableConnection(selectedItem.source)}>
-                  {busy === `enable:${selectedItem.source}` ? text.enabling : text.enable}
-                </button>
-              )}
-            </div>
+            <section className="connection-import-preview" aria-label={text.previewSummary}>
+              <SyncPreviewDetails preview={preview} />
+              {preview.operations.length === 0 && <p>{text.noChanges}</p>}
+              {preview.destructive_count > 0 && <label className="checkbox-field"><input type="checkbox" checked={deletionsReviewed} onChange={event => setDeletionsReviewed(event.target.checked)} />{text.reviewDeletes}</label>}
+              <button type="button" className="primary" disabled={busy !== null || preview.totals.unavailable_sources > 0 || (preview.destructive_count > 0 && !deletionsReviewed)} onClick={() => enableConnection(selectedItem.source, true)}>
+                {busy === `enable:${selectedItem.source}` ? text.enabling : enabled.has(selectedItem.source) ? text.confirmChanges : text.enable}
+              </button>
+            </section>
           )}
+          {!enabled.has(selectedItem.source) && tests[selectedItem.source]?.configured && <button type="button" className="secondary" onClick={() => enableConnection(selectedItem.source, false)}>{text.enableOnly}</button>}
+          {result && <SyncResultSummary result={result} />}
 
           <div className="button-row">
             <button type="button" className="ghost" onClick={() => setShowSelectedTechnical((value) => !value)} aria-expanded={showSelectedTechnical}>

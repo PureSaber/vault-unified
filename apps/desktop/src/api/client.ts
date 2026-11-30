@@ -914,10 +914,10 @@ export const api = {
         sources: sources ?? null,
       }),
     }),
-  executeSync: (previewToken: string) =>
+  executeSync: (previewToken: string, enableConnection = false) =>
     request("/sync/execute", {
       method: "POST",
-      body: JSON.stringify({ preview_token: previewToken }),
+      body: JSON.stringify({ preview_token: previewToken, enable_connection: enableConnection }),
     }),
   listConflicts: (reveal = false) =>
     request<Record<string, unknown>[]>(

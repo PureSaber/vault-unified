@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from contextlib import ExitStack
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -13,6 +14,7 @@ from vault_unified.api.schemas import (
     SyncPreviewIn,
 )
 from vault_unified.manager import UnifiedVault
+from vault_unified.session import sessions
 from vault_unified.models import (
     PrimarySource,
     SecretEntry,
@@ -181,7 +183,9 @@ def execute_previewed_sync(
 
     sources = [Source(value) for value in intent.sources]
     enabled_sources = set(vault.get_prefs().get_enabled_sources())
-    if any(source not in enabled_sources for source in sources):
+    if body.enable_connection and (len(sources) != 1 or not intent.include_pull or intent.include_push):
+        raise HTTPException(status_code=409, detail="Connection setup requires a single-source import preview")
+    if not body.enable_connection and any(source not in enabled_sources for source in sources):
         raise HTTPException(
             status_code=409,
             detail="Enable every selected connection before executing this preview",
@@ -213,6 +217,18 @@ def execute_previewed_sync(
             status_code=409,
             detail="Sync operation set changed; create a new preview",
         )
+
+    if body.enable_connection:
+        if fresh_plan["totals"]["unavailable_sources"]:
+            raise HTTPException(status_code=409, detail="The connection is unavailable; create a new preview")
+        with ExitStack() as commit:
+            try:
+                commit.enter_context(sessions.active(session_token, vault))
+            except PermissionError:
+                raise HTTPException(401, "Unlock again before enabling the connection") from None
+            prefs = vault.get_prefs()
+            prefs.enabled_sources = list(dict.fromkeys([source.value for source in prefs.get_enabled_sources()] + list(intent.sources)))
+            vault.save_prefs(prefs)
 
     result = vault.execute_sync(
         sources,
