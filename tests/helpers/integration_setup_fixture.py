@@ -44,6 +44,9 @@ class GeneratedBitwarden(FakeBitwarden):
 
     def list_entries(self):
         state = control()
+        self.list_reads = getattr(self, "list_reads", 0) + 1
+        if state.get("fail_on_list_read") == self.list_reads:
+            raise ConnectionError("Generated import read failure")
         if not state.get("available", True):
             raise ConnectionError("Generated network failure")
         if state.get("empty", False):
