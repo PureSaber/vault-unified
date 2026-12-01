@@ -2,7 +2,7 @@
 
 Vault Unified 是面向个人使用的 Windows 密码管理器。密码加密保存在这台设备上；你可以添加、搜索和复制密码，设置自动加密备份，并按需连接已有的外部密码服务。
 
-**v1.4.2** [Windows 正式版](https://github.com/PureSaber/vault-unified/releases/tag/v1.4.2)，改进切换页面时的加密草稿恢复、连接首次导入和复杂登录页面的浏览器填充。详见[版本说明](docs/release-v1.4.2.md)和[安装步骤](docs/personal-edition-start.md)。
+**v1.4.3** [Windows 正式版](https://github.com/PureSaber/vault-unified/releases/tag/v1.4.3)，改进切换页面时的加密草稿恢复、连接首次导入和复杂登录页面的浏览器填充。详见[版本说明](docs/release-v1.4.3.md)和[安装步骤](docs/personal-edition-start.md)。
 
 ## 开始使用
 
