@@ -73,7 +73,7 @@ async function updateScripts() {
   const matches = [];
   for (const pattern of desired) if (grants.includes(pattern) || await chrome.permissions.contains({ origins: [pattern] })) matches.push(pattern);
   const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [scriptId, "vault-passkey-bridge", "vault-passkey-main"] });
-  const desiredScripts = matches.length ? [{ id: scriptId, matches, js: ["inline.js"], allFrames: true, runAt: "document_idle", persistAcrossSessions: true, world: "ISOLATED" }] : [];
+  const desiredScripts = matches.length ? [{ id: scriptId, matches, js: ["fill.js", "inline.js"], allFrames: true, runAt: "document_idle", persistAcrossSessions: true, world: "ISOLATED" }] : [];
   if (matches.length && settings.passkeys) {
     desiredScripts.push({ id: "vault-passkey-bridge", matches, js: ["passkey-bridge.js"], allFrames: true, runAt: "document_start", persistAcrossSessions: true, world: "ISOLATED" });
     desiredScripts.push({ id: "vault-passkey-main", matches, js: ["passkey-main.js"], allFrames: true, runAt: "document_start", persistAcrossSessions: true, world: "MAIN" });
@@ -119,7 +119,7 @@ async function changeSettings(message) {
     if (!/^https?:/.test(tab.url || "")) continue;
     await chrome.tabs.sendMessage(tab.id, { type: "vault-inline-reset" }).catch(() => {});
     if ((message.action.startsWith("enable") || message.action === "passkeys-on") && tab.id === message.tabId) {
-      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["inline.js"] }).catch(() => {});
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["fill.js", "inline.js"] }).catch(() => {});
       if (settings.passkeys && await allowed(originOf(tab.url))) {
         await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["passkey-bridge.js"] }).catch(() => {});
         await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, world: "MAIN", files: ["passkey-main.js"] }).catch(() => {});

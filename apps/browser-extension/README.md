@@ -40,7 +40,7 @@ Passwords are read only on explicit actions. Status checks do not extend idle ti
 
 ## Daily use
 
-- **Read login from this page** reads an unambiguous visible form only when clicked.
+- **Read login from this page** reads the chosen visible form only when clicked.
   **Add manually** supports passwords held in notes or memory.
 - Select an existing account to update, or create a new account. Review the site,
   name and username, confirm the password works on the website, then save.
@@ -57,10 +57,18 @@ Passwords are read only on explicit actions. Status checks do not extend idle ti
   saving a generated password. A network failure during saving has an unknown
   outcome: reconnect and check the account before trying again.
 
-Normal login filling refuses change-password pages. The separate new-password
-action accepts one form with one or two `autocomplete="new-password"` fields and
-leaves current-password fields untouched. Ambiguous multi-form, iframe and Shadow
-DOM cases require manual entry. Chinese and English are available in the popup.
+Popup and input-field account choice share form recognition and filling in
+`fill.js`. Multiple password inputs are resolved per form: a clear login target
+fills directly, and multiple targets offer location buttons. A focused login
+field selects its form without another choice. Username-only and password-only
+steps also work. One-time-code inputs offer the same location choice for TOTP.
+
+Normal login fills current-password fields and leaves new-password fields alone.
+The separate new-password action fills marked new-password/confirmation fields
+in the chosen form and preserves the current password. For embedded or Shadow DOM
+forms, use the input-field account picker; embedded websites retain their site
+permission and cross-origin authorization. Filling never submits. Chinese and
+English are available in the popup.
 
 ## Passkeys / 通行密钥
 
