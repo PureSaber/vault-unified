@@ -249,6 +249,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Vault Unified ${{ github.ref_name }}
+          draft: true
           body_path: docs/release-${{ github.ref_name }}.md
           fail_on_unmatched_files: true
           files: |
