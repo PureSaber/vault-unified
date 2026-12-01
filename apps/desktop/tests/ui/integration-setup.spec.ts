@@ -121,7 +121,7 @@ test("a failed first import still shows the enabled connection and supports retr
     await expect(review).toBeVisible();
     await page.getByRole("button", { name: "Confirm import and enable", exact: true }).click();
     await expect(review).toHaveCount(0);
-    await expect(page.getByText("The connection is enabled, but some accounts were not imported.", { exact: true })).toBeVisible();
+    await expect(page.getByText("The connection is enabled, but some accounts were not imported. Check the results and preview again.", { exact: true })).toBeVisible();
     await expect(page.getByText(/pull bitwarden: ConnectionError/)).toBeVisible();
     await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Bitwarden", exact: true }) }).getByText("Enabled", { exact: true })).toBeVisible();
     expect((await (await page.request.get(`${sidecar.apiUrl}/sync/preferences`, { headers })).json()).enabled_sources).toEqual(["bitwarden"]);
