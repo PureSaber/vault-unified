@@ -1,50 +1,27 @@
-# Vault Unified — Design Tokens
+# Vault Unified桌面设计令牌
 
-Calm dark-mode palette for credential management (Bitwarden / 1Password bar).
+本说明随项目代码维护。颜色、字体、间距和主题值以当前样式实现为准，不再在工具库或本文件复制一张固定色值表。
 
-## Surfaces
+## 当前实现入口
 
-| Token | Value | Usage |
-|-------|-------|--------|
-| `--color-bg` | `#0f1419` | App background |
-| `--color-surface` | `#151b24` | Cards, header |
-| `--color-surface-raised` | `#1e2733` | Inputs, secondary buttons |
-| `--color-surface-inset` | `#0c1016` | Conflict panels, code blocks |
+| 内容 | 维护位置 |
+| --- | --- |
+| 样式加载与首次绘制主题 | [src/main.tsx](../src/main.tsx) |
+| 浅色、深色主题与共享令牌 | [src/tokens.css](../src/tokens.css) |
+| 基础组件与历史样式 | [src/styles.css](../src/styles.css) |
+| 当前布局与组件覆盖 | [src/refresh.css](../src/refresh.css) |
+| 用户文案与术语 | [用语约定](../../../docs/ux-terminology.md) |
 
-## Borders
+main.tsx依次加载styles.css、tokens.css、refresh.css。令牌有重复声明时，要结合选择器与级联顺序判断最终值，不能只读取styles.css开头的历史配色。
 
-| Token | Value |
-|-------|-------|
-| `--color-border` | `#2a3441` |
-| `--color-border-strong` | `#2f3b4a` |
+## 主题和视觉约定
 
-## Text
+- 保留浅色、深色和跟随系统三种选择；沿用当前`vault_theme`偏好及`data-theme`选择方式。
+- 背景、表面和文字复用`--color-bg`、`--color-surface*`、`--color-text*`等当前令牌；动作和反馈复用现有accent、focus、success、warning、error语义。
+- 复用现有`--space-*`、`--radius-*`和字体变量。新增值先核对tokens.css与组件实际使用处，避免建立平行命名。
+- 采用当前列表/详情工作区和响应式导航。查看、揭示、复制与编辑的边界依照实际组件和测试，不因视觉调整改变保存、取消或锁定行为。
+- 保留可见键盘焦点和减少动态效果偏好；在修改涉及的主题与窗口宽度下检查可读性和交互。
 
-| Token | Value | Usage |
-|-------|-------|--------|
-| `--color-text` | `#e7ecf3` | Primary text |
-| `--color-text-secondary` | `#c5d0de` | Nav, labels |
-| `--color-text-muted` | `#8b9bb4` | Meta, hints |
-| `--color-text-faint` | `#6b7a90` | Timestamps |
+## 更新方式
 
-## Accent & semantic
-
-| Token | Value |
-|-------|-------|
-| `--color-accent` | `#2b6cb0` |
-| `--color-accent-hover` | `#3182ce` |
-| `--color-accent-muted` | `#243044` |
-| `--color-success` | `#68d391` |
-| `--color-error` | `#fc8181` |
-| `--color-warning` | `#f6ad55` |
-
-## Spacing & radius
-
-- `--space-xs` 4px · `--space-sm` 8px · `--space-md` 12px · `--space-lg` 16px · `--space-xl` 24px
-- `--radius-sm` 6px · `--radius-md` 8px · `--radius-lg` 12px
-- Row min height: 48px (desktop click target)
-
-## Motion
-
-- `--duration-fast` 120ms · `--duration-normal` 180ms
-- Respect `prefers-reduced-motion: reduce`
+在同一项目变更中更新样式、相关测试和必要说明。具体检查要求见[CONTRIBUTING.md](../../../CONTRIBUTING.md)，UI试用使用生成数据与隔离环境。历史设计记录描述其对应版本，当前实现入口决定本次修改的起点。
