@@ -200,6 +200,7 @@ def test_personal_upgrade_cancel_stale_apply_and_reopen(backup_api):
 
 @pytest.fixture
 def backup_api(monkeypatch):
+    monkeypatch.setattr("vault_unified.device_keyring.prepare_legacy_saved_unlock", lambda password, frame: (frame, None))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         vault_file = root / "active" / "secrets.vault"

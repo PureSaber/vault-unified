@@ -16,6 +16,20 @@ from vault_unified.sync.preview import canonical_digest
 VAULT_VERSION = 2
 
 
+def _template_state(entry: SecretEntry) -> dict:
+    from vault_unified.personal_data import PERSONAL_METADATA_KEY
+    from vault_unified.template_data import TEMPLATE_KEY
+
+    metadata = entry.source_metadata
+    if not isinstance(metadata, dict):
+        return {"opaque_metadata": copy.deepcopy(metadata)}
+    personal = metadata.get(PERSONAL_METADATA_KEY, {})
+    return copy.deepcopy({
+        "entry_type": personal.get("entry_type", "login") if isinstance(personal, dict) else personal,
+        "template": metadata.get(TEMPLATE_KEY),
+    })
+
+
 class EntryTransactionConflict(ValueError):
     """The editor attempted to commit against a different entry generation."""
 
@@ -45,6 +59,7 @@ class LocalVault:
         # Compatibility alias for sync sidecar encryption; it may now be a device credential.
         self.password = credential
         self._entries: dict[str, SecretEntry] = {}
+        self._persisted_template_states: dict[str, dict] = {}
         self._payload_version = VAULT_VERSION
         self._metadata: dict[str, Any] = {}
         self._generation = 0
@@ -90,6 +105,7 @@ class LocalVault:
             item_id: SecretEntry.from_dict(entry)
             for item_id, entry in entries_raw.items()
         }
+        self._persisted_template_states = {key: _template_state(entry) for key, entry in self._entries.items()}
 
     def _payload(self, entries: dict[str, SecretEntry]) -> dict[str, Any]:
         payload = {
@@ -168,13 +184,18 @@ class LocalVault:
         from vault_unified.website_rules import require_website_payload
         require_website_payload(self, list(entries.values()))
         from vault_unified.template_data import require_template_payload
-        require_template_payload(self, list(entries.values()))
+        # Historical legacy files can already contain template records. Retain
+        # them unchanged while adding ordinary logins; gate new template data.
+        template_states = {key: _template_state(entry) for key, entry in entries.items()}
+        require_template_payload(self, [entry for key, entry in entries.items()
+            if template_states[key] != self._persisted_template_states.get(key)])
         from vault_unified.passkeys import require_payload as require_passkey_payload
         require_passkey_payload(self, list(entries.values()))
         payload = self._payload(entries)
         if metadata is not None:
             payload["metadata"] = copy.deepcopy(metadata)
         self._write_payload(payload)
+        self._persisted_template_states = template_states
         if metadata is not None:
             self._metadata = copy.deepcopy(metadata)
         self._generation += 1
@@ -354,11 +375,27 @@ class LocalVault:
                 candidate = create_v3_container(self.credential, payload)
             backup = create_manual_backup(self.vault_path, self.credential)
             set_backup_pinned(self.vault_path, backup.path, self.credential, True)
-            atomic_write_bytes(
-                self.vault_path, candidate,
-                validator=lambda data: decrypt_payload(self.credential, data),
-                expected_old_sha256=expected_sha256,
-            )
+            cancel_saved_unlock = None
+            if not isinstance(container, V3Container):
+                from vault_unified.device_keyring import prepare_legacy_saved_unlock
+                candidate, cancel_saved_unlock = prepare_legacy_saved_unlock(self.credential, candidate)
+            try:
+                atomic_write_bytes(
+                    self.vault_path, candidate,
+                    validator=lambda data: decrypt_payload(self.credential, data),
+                    expected_old_sha256=expected_sha256,
+                )
+            except Exception:
+                if cancel_saved_unlock is not None:
+                    # A storage error can require recovery after replacement.
+                    # Keep the key if the candidate might already be active.
+                    try:
+                        candidate_active = self.vault_path.read_bytes() == candidate
+                    except OSError:
+                        candidate_active = True
+                    if not candidate_active:
+                        cancel_saved_unlock()
+                raise
             self._payload_version = 3
             self._metadata = {}
             from vault_unified.vault_format import container_revision
