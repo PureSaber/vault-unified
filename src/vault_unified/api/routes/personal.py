@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 from vault_unified.api.deps import get_token, get_vault
 from vault_unified.api.schemas import PersonalSettingsIn, PersonalSettingsOut, PayloadUpgradeIn, RestorePreviewCancelIn
 from vault_unified.manager import UnifiedVault
+from vault_unified.device_keyring import DeviceKeyringError
 from vault_unified.restore_preview import restore_preview_store, RestorePreviewError
 from vault_unified.session import sessions
 from vault_unified.personal_settings import (
@@ -89,7 +90,7 @@ def apply_payload_upgrade(body: PayloadUpgradeIn, token: str = Depends(get_token
         backup = vault.local.upgrade_payload(
             expected_generation=intent.active_generation, expected_sha256=intent.active_sha256,
         )
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, DeviceKeyringError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     finally:
         # All sessions must reload, including sessions holding the previous schema.

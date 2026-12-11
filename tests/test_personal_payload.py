@@ -24,6 +24,7 @@ PASSWORD = "generated-payload-test-password"
 def isolated_backup_catalog(tmp_path, monkeypatch):
     monkeypatch.setattr(backup_manager, "backup_catalog_path", lambda: tmp_path / "catalog.json")
     monkeypatch.setattr(backup_manager, "default_backup_dir", lambda: tmp_path / "backups")
+    monkeypatch.setattr("vault_unified.device_keyring.prepare_legacy_saved_unlock", lambda password, frame: (frame, None))
 
 
 @pytest.mark.parametrize("framed", [False, True])

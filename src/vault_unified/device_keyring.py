@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import platform
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 from uuid import uuid4
 
 from vault_unified.storage import atomic_write_bytes, require_clean_storage
@@ -220,6 +221,54 @@ def device_unlock_available(path: Path) -> bool:
         return True
     except Exception:
         return False
+
+
+def prepare_legacy_saved_unlock(
+    password: str, frame: bytes,
+) -> tuple[bytes, Callable[[], None] | None]:
+    """Carry an existing Windows saved password into a candidate device slot.
+
+    The active vault is untouched. The caller must remove the new keyring record
+    if activating the candidate fails. Keep the legacy record for old backups.
+    """
+    from vault_unified.keyring_store import ACCOUNT_NAME, SERVICE_NAME
+
+    try:
+        backend = get_approved_backend()
+    except UnapprovedKeyringBackend:
+        return frame, None
+    try:
+        saved = backend.get_password(SERVICE_NAME, ACCOUNT_NAME)
+    except Exception as exc:
+        raise DeviceKeyringError("Could not check saved unlock before upgrading") from exc
+    if saved is None or not hmac.compare_digest(saved.encode("utf-8"), password.encode("utf-8")):
+        return frame, None
+    container = parse_vault_container(frame)
+    if not isinstance(container, V3Container) or _device_slots(container):
+        raise DeviceKeyringError("Saved unlock needs a new V3 upgrade candidate")
+    credential = V3DeviceCredential(slot_id=str(uuid4()), key=os.urandom(KEY_BYTES))
+    account = _device_account(container.header.vault_id, credential.slot_id)
+    candidate = add_v3_device_slot(password, credential, container)
+    try:
+        backend.set_password(DEVICE_SERVICE, account, _b64(credential.key))
+    except Exception as exc:
+        raise DeviceKeyringError("Could not preserve saved unlock; upgrade stopped") from exc
+
+    def cancel() -> None:
+        try:
+            backend.delete_password(DEVICE_SERVICE, account)
+        except Exception as exc:
+            raise DeviceKeyringCleanupRequired("Remove the unused upgrade device record manually") from exc
+
+    try:
+        stored = _decode_device_key(backend.get_password(DEVICE_SERVICE, account))
+        verified = V3DeviceCredential(slot_id=credential.slot_id, key=stored)
+        decrypt_v3_payload(password, candidate)
+        decrypt_v3_payload(verified, candidate)
+    except Exception:
+        cancel()
+        raise DeviceKeyringError("Could not verify saved unlock; upgrade stopped") from None
+    return candidate, cancel
 
 
 def enable_device_unlock(path: Path, password: str) -> V3DeviceCredential:
