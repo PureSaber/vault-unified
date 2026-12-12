@@ -6,6 +6,10 @@ The default experience is for an individual who needs to save, find, copy, back 
 
 Security controls remain in force when wording or navigation changes. Sync previews, destructive confirmations, encryption, authentication, automatic locking, and atomic writes are not optional usability trade-offs.
 
+## Operation feedback
+
+Show **Copied** only after the clipboard write succeeds. Name the field and keep its value out of the message. Distinguish a save on this device from a completed sync or a verified backup. During a transfer, show which location is being updated. On failure, identify the failed step and give the user a next action using the [product terminology](ux-terminology.md).
+
 ## Top-level navigation
 
 The unlocked workspace has five destinations, plus quick search and immediate lock. At the default 1000 × 700 size, navigation labels remain visible in a left sidebar. Narrow windows use one content pane at a time.
